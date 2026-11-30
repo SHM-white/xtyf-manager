@@ -91,7 +91,6 @@ async function main(){
     await toggle.click();
     await panel.waitFor({state:'hidden'});
     assert.equal(await toggle.getAttribute('aria-expanded'),'false');
-    await ui.locator('#asset-filter-reset').click();await ready(ui);
     passed.push(label+': inline unit rows and single-unit borrow action');
   }
   async function checkBulkKeyboard(ui){

@@ -1,7 +1,7 @@
 {% if not me.must_change_password %}
 <section class="panel ux-account-email" aria-labelledby="account-email-title">
   <h2 id="account-email-title">邮件提醒设置</h2>
-  <p class="ux-note">个人汇总在北京时间 08:00 检查，选择 0.5 天时还会在 20:00 检查。团队汇总在 22:00 检查，倒计时提醒在 08:00 检查。未验证邮箱、提醒暂停或没有符合条件的任务时不会发送汇总。</p>
+  <p class="ux-note">验证码按需发送。个人汇总在北京时间 08:00 发送，选择 0.5 天时还会在 20:00 检查；团队汇总于 22:00、倒计时提醒于 08:00 检查。系统按每位成员设置的周期发送，未验证邮箱、提醒暂停或没有符合条件的任务时不会发送汇总。</p>
   <div class="ux-email-status">
     <p id="email-state" role="status">正在加载邮箱状态…</p>
     <button type="button" class="btn" id="email-refresh">刷新验证状态</button>
@@ -38,12 +38,12 @@
       </fieldset>
       <fieldset>
         <legend>任务指派</legend>
-        <label class="ux-email-switch"><input type="checkbox" name="assignment_enabled" checked> <span>接收任务指派汇总邮件</span></label>
-        <p class="field-help">新任务或改派后按收件人汇总 10 分钟，再由后台发送。超过 24 小时或指派失效时跳过。暂停所有邮件仍然生效。</p>
+        <label class="ux-email-switch"><input type="checkbox" name="assignment_enabled" checked> <span>接收任务指派汇总邮件（默认开启）</span></label>
+        <p class="field-help">新任务或改派后按收件人汇总 10 分钟，再由后台发送；超过 24 小时或指派失效时跳过。暂停所有邮件仍然生效。</p>
       </fieldset>
       <fieldset>
         <legend>首页倒计时</legend>
-        <label class="ux-email-switch"><input type="checkbox" name="countdown_enabled"> <span>接收首页目标倒计时邮件</span></label>
+        <label class="ux-email-switch"><input type="checkbox" name="countdown_enabled"> <span>接收超级管理员设置的首页目标倒计时邮件（默认关闭）</span></label>
         <label class="ux-email-interval" for="email-countdown-days">发送间隔（1–14 天）</label>
         <input id="email-countdown-days" type="number" name="countdown_interval_days" min="1" max="14" step="1" required>
       </fieldset>
