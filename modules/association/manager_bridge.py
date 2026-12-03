@@ -289,6 +289,7 @@ def api(operation):
                     role,
                     actor_id=manager["id"] if manager else None,
                     actor_display=manager["name"] if manager else None,
+                    review_rewards=True,
                 )
             if operation == "profile" and isinstance(result, dict):
                 result["account_type"] = "internal" if manager else "external"

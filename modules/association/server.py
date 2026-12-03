@@ -207,6 +207,7 @@ def initialize(directory):
                 created_at INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_guild_audit_logs_created ON guild_audit_logs(id DESC);
+            CREATE INDEX IF NOT EXISTS idx_guild_audit_logs_target ON guild_audit_logs(category,target,id DESC);
         """)
         rewards.initialize(db)
         registration.initialize(db)
@@ -365,7 +366,7 @@ class Handler(BaseHTTPRequestHandler):
         return member_action(db, path, body, name, role)
 
 
-def member_action(db, path, body, name, role, *, actor_id=None, actor_display=None):
+def member_action(db, path, body, name, role, *, actor_id=None, actor_display=None, review_rewards=False):
     now = int(time.time())
     actor_label = actor_display or name
     if path == "/api/profile":
@@ -406,13 +407,13 @@ def member_action(db, path, body, name, role, *, actor_id=None, actor_display=No
             LEFT JOIN submissions s ON s.quest=p.quest AND s.name=p.name
             WHERE p.name=?
             ORDER BY p.updated DESC, q.id DESC""", (name,))]
-        result["orders"] = [dict(r) for r in db.execute("""SELECT r.title,d.cost,d.created FROM redemptions d
+        result["orders"] = [dict(r) for r in db.execute("""SELECT r.title,d.cost,d.created,d.status,d.cancel_reason FROM redemptions d
             JOIN rewards r ON r.id=d.reward WHERE d.member=? ORDER BY d.id DESC""", (name,))]
         return result
     if path == "/api/profile/email/confirm" and body is not None:
         return registration.confirm_email_change(db, name, body.get("email"), body.get("code"), Problem, audit_fn=record_audit)
     if path.startswith("/api/rewards"):
-        return rewards.dispatch(db,path,body,name,role,field,read_image,Problem)
+        return rewards.dispatch(db,path,body,name,role,field,read_image,Problem,review_required=review_rewards)
     if body is None and path == "/api/me":
         return {"name": name, "role": role}
     if body is None and path == "/api/quests":

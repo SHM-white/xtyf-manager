@@ -45,17 +45,25 @@ function mountRewards(page) {
       img.src = photo.href;
       photo.append(img);
       const buy = actionButton('兑换', async () => {
-        if (!confirm(`用 ${item.price} 铜币兑换「${item.title}」？`)) return;
+        const question = integratedGuild
+          ? `申请兑换「${item.title}」？将预留 ${item.price} 铜币及 1 件库存，等待审核。`
+          : `用 ${item.price} 铜币兑换「${item.title}」？`;
+        if (!confirm(question)) return;
         if (!pending.has(item.id)) pending.set(item.id, crypto.randomUUID());
+        let order;
         try {
-          await guildRequest('rewards/redeem', { id: item.id, price: item.price, request: pending.get(item.id) });
+          order = await guildRequest('rewards/redeem', { id: item.id, price: item.price, request: pending.get(item.id) });
         } catch (problem) {
           if (problem.status === 409) await refresh();
           throw problem;
         }
         pending.delete(item.id);
         playCue('coins');
-        notice.textContent = `已兑换「${item.title}」，花费 ${item.price} 铜币。`;
+        notice.textContent = {
+          pending: '兑换申请已提交，库存和铜币已预留，请等待审核。',
+          approved: '兑换已通过，请查看兑换记录。',
+          cancelled: '该兑换申请已撤销，请查看兑换记录。',
+        }[order.status] || '兑换记录已更新。';
         await refresh();
       });
       buy.disabled = item.stock === 0 || state.role === 'reader' || state.balance < item.price;
@@ -67,7 +75,7 @@ function mountRewards(page) {
     history.replaceChildren();
     if (!state.history.length) history.append(node('p', '暂无兑换记录。'));
     for (const order of state.history) {
-      history.append(node('p', `#${order.id} · ${order.member} · ${order.title} · ${order.cost} 铜币 · ${new Date(order.created * 1000).toLocaleString('zh-CN')}`));
+      history.append(node('p', `#${order.id} · ${describeGuildRedemption(order)}`));
     }
   }
 

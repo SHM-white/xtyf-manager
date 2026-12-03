@@ -12,6 +12,8 @@ import sqlite3
 import ssl
 import time
 
+REDEMPTION_STATES = ("pending", "approved", "cancelled")
+
 
 def initialize(db):
     db.executescript("""
@@ -54,6 +56,17 @@ def initialize(db):
         if "revision" not in {row[1] for row in db.execute("PRAGMA table_info(rewards)")}:
             db.execute("ALTER TABLE rewards ADD COLUMN revision INTEGER NOT NULL DEFAULT 0")
         db.execute("DROP TRIGGER IF EXISTS fixed_reward_price")
+        columns = {row[1] for row in db.execute("PRAGMA table_info(redemptions)")}
+        for column, definition in {
+            "status": "TEXT NOT NULL DEFAULT 'approved' CHECK(status IN ('pending','approved','cancelled'))",
+            "revision": "INTEGER NOT NULL DEFAULT 0",
+            "requested_reward": "INTEGER",
+            "cancel_reason": "TEXT NOT NULL DEFAULT ''",
+            "cancel_recipient": "TEXT NOT NULL DEFAULT ''",
+        }.items():
+            if column not in columns:
+                db.execute(f"ALTER TABLE redemptions ADD COLUMN {column} {definition}")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_redemptions_status ON redemptions(status,id DESC)")
 
 
 def effective_mail_config(db, manager_settings=None, *, dev_bypass=False):
@@ -97,7 +110,7 @@ def effective_mail_config(db, manager_settings=None, *, dev_bypass=False):
 
 def balance(db, name):
     return db.execute("""SELECT (SELECT COALESCE(SUM(q.coins),0) FROM progress p JOIN quests q ON q.id=p.quest
-        WHERE p.name=? AND p.status='done') - (SELECT COALESCE(SUM(cost),0) FROM redemptions WHERE member=?)""",
+        WHERE p.name=? AND p.status='done') - (SELECT COALESCE(SUM(cost),0) FROM redemptions WHERE member=? AND status!='cancelled')""",
                       (name, name)).fetchone()[0]
 
 
@@ -146,10 +159,30 @@ def delete_unused(db, item, problem):
     return row["title"]
 
 
-def dispatch(db, path, body, name, role, field, read_image, problem):
+def return_stock(db, item, quantity, problem):
+    updated = db.execute("UPDATE rewards SET stock=stock+?, revision=revision+1 WHERE id=? AND stock<=?",
+                         (quantity, item, 2**53-1-quantity))
+    if not updated.rowcount:
+        raise problem(409, "库存无法退回，请检查原奖赏及库存上限")
+
+
+def edit_redemption(db, order, item, cost, problem):
+    if cost > order["cost"] and cost - order["cost"] > balance(db, order["member"]):
+        raise problem(409, "兑换人剩余铜币不足以补齐差额")
+    if item != order["reward"]:
+        taken = db.execute("UPDATE rewards SET stock=stock-1, revision=revision+1 WHERE id=? AND active=1 AND stock>0",
+                           (item,))
+        if not taken.rowcount:
+            raise problem(409, "新奖赏已下架或库存不足")
+        return_stock(db, order["reward"], 1, problem)
+    db.execute("""UPDATE redemptions SET requested_reward=COALESCE(requested_reward,reward),
+                  reward=?, cost=?, revision=revision+1 WHERE id=?""", (item, cost, order["id"]))
+
+
+def dispatch(db, path, body, name, role, field, read_image, problem, *, review_required=False):
     if path == "/api/rewards" and body is None:
-        history = db.execute("""SELECT d.id,d.member,r.title,d.cost,d.created,d.mail FROM redemptions d
-            JOIN rewards r ON r.id=d.reward WHERE ?='admin' OR d.member=? ORDER BY d.id DESC""", (role,name))
+        history = db.execute("""SELECT d.id,d.member,r.title,d.cost,d.created,d.mail,d.status,d.cancel_reason FROM redemptions d
+            JOIN rewards r ON r.id=d.reward WHERE ? OR d.member=? ORDER BY d.id DESC""", (role == "admin" and not review_required, name))
         result = {"role": role, "balance": balance(db,name), "history": [dict(r) for r in history],
                   "items": [dict(r) for r in db.execute("SELECT id,title,price,stock,revision FROM rewards WHERE active=1 ORDER BY id DESC")]}
         if role == "admin":
@@ -165,11 +198,11 @@ def dispatch(db, path, body, name, role, field, read_image, problem):
         item = body.get("id")
         if type(item) is not int or not 0 < item <= 2**63-1:
             raise problem(400,"请选择物品")
-        prior = db.execute("SELECT reward FROM redemptions WHERE member=? AND request=?", (name,key)).fetchone()
+        prior = db.execute("SELECT COALESCE(requested_reward,reward),status FROM redemptions WHERE member=? AND request=?", (name,key)).fetchone()
         if prior:
             if prior[0] != item:
                 raise problem(409,"兑换请求不一致")
-            return {}
+            return {"status": prior["status"]}
         row = db.execute("SELECT price,stock FROM rewards WHERE id=? AND active=1",(item,)).fetchone()
         if not row:
             raise problem(409,"物品已下架")
@@ -180,9 +213,10 @@ def dispatch(db, path, body, name, role, field, read_image, problem):
         if balance(db,name) < row["price"]:
             raise problem(409,"铜币不足")
         db.execute("UPDATE rewards SET stock=stock-1, revision=revision+1 WHERE id=?", (item,))
-        db.execute("INSERT INTO redemptions(member,reward,cost,created,request) VALUES(?,?,?,?,?)",
-                   (name,item,row["price"],int(time.time()),key))
-        return {}
+        status = "pending" if review_required else "approved"
+        db.execute("INSERT INTO redemptions(member,reward,cost,created,request,status) VALUES(?,?,?,?,?,?)",
+                   (name,item,row["price"],int(time.time()),key,status))
+        return {"status": status}
     if role != "admin":
         raise problem(403,"需要管理员权限")
     if path in ("/api/rewards/add", "/api/rewards/stock") and body is not None:
@@ -232,9 +266,23 @@ def dispatch(db, path, body, name, role, field, read_image, problem):
 def send_notice(config, order):
     message = EmailMessage()
     message["From"], message["To"] = config["sender"], config["recipient"]
-    message["Subject"] = f"巡天御风协会 · 奖赏兑换 #{order['id']}"
+    label = "奖赏兑换待审核" if order["status"] == "pending" else "奖赏兑换"
+    message["Subject"] = f"巡天御风协会 · {label} #{order['id']}"
     message["Message-ID"] = f"<guild-reward-{order['id']}-{order['created']}@{config['sender'].rsplit('@',1)[1]}>"
-    message.set_content(f"成员：{order['member']}\n奖赏：{order['title']}\n花费：{order['cost']} 铜币\n请在内部工作台「冒险家协会 → 奖赏与邮件」查看记录。")
+    cost_label = "预留" if order["status"] == "pending" else "花费"
+    message.set_content(f"成员：{order['member']}\n奖赏：{order['title']}\n{cost_label}：{order['cost']} 铜币\n请在内部工作台「冒险家协会 → 兑换管理」查看记录。")
+    send_mail(config, message)
+
+
+def send_cancellation_notice(config, order):
+    message = EmailMessage()
+    message["From"], message["To"] = config["sender"], order["cancel_recipient"]
+    message["Subject"] = f"巡天御风协会 · 兑换 #{order['id']} 已撤销"
+    message["Message-ID"] = f"<guild-reward-cancel-{order['id']}-{order['created']}@{config['sender'].rsplit('@',1)[1]}>"
+    message.set_content(
+        f"你申请兑换的「{order['title']}」已撤销，{order['cost']} 铜币已退回余额。\n"
+        f"撤销原因：{order['cancel_reason']}\n请在酒馆的兑换记录查看状态。"
+    )
     send_mail(config, message)
 
 
@@ -280,19 +328,25 @@ def send_mail(config, message):
 
 def notify_next(db, manager_settings=None, dev_bypass=False):
     config = effective_mail_config(db, manager_settings, dev_bypass=dev_bypass)
-    if not config or not (config.get("recipient") or "").strip():
+    if not config:
         return False
     order = db.execute("""SELECT d.*,r.title FROM redemptions d JOIN rewards r ON d.reward=r.id
-        WHERE mail!='sent' AND retry<=? ORDER BY d.id LIMIT 1""", (int(time.time()),)).fetchone()
+        WHERE d.mail IN ('pending','failed') AND d.retry<=? AND
+              ((d.status IN ('pending','approved') AND ?) OR (d.status='cancelled' AND d.cancel_recipient!=''))
+        ORDER BY d.id LIMIT 1""", (int(time.time()), bool((config.get("recipient") or "").strip()))).fetchone()
     if not order:
         return False
     try:
-        send_notice(config, order)
+        if order["status"] == "cancelled":
+            send_cancellation_notice(config, order)
+        else:
+            send_notice(config, order)
         status, retry = "sent", 0
     except (OSError, smtplib.SMTPException, ValueError):
         status, retry = "failed", int(time.time()) + 300
     with db:
-        db.execute("UPDATE redemptions SET mail=?,retry=? WHERE id=?", (status, retry, order["id"]))
+        db.execute("UPDATE redemptions SET mail=?,retry=? WHERE id=? AND (status='cancelled')=?",
+                   (status, retry, order["id"], order["status"] == "cancelled"))
     return True
 
 
