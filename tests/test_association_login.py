@@ -1,5 +1,6 @@
 """Verify unified login, email auth, portal routing, dev bypass, mail inheritance, and guild hub controls."""
 import base64
+import hashlib
 import io
 import sqlite3
 import tempfile
@@ -82,13 +83,49 @@ class AssociationIntegrationTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.mimetype, 'image/webp')
         self.assertTrue(response.cache_control.public)
-        self.assertEqual(response.cache_control.max_age, 3600)
+        self.assertTrue(response.cache_control.no_cache)
         self.assertNotIn('Set-Cookie', response.headers)
         self.assertNotIn('X-CSRF-Token', response.headers)
         cached = self.client.get(url, headers={'If-None-Match': response.headers['ETag']})
         self.assertEqual(cached.status_code, 304)
         self.assertEqual(cached.data, b'')
         self.assertTrue(cached.cache_control.public)
+        version = hashlib.sha256(response.data).hexdigest()
+        pinned = self.client.get(f'{url}?v={version}')
+        self.assertEqual(pinned.data, response.data)
+        self.assertTrue(pinned.cache_control.immutable)
+        self.assertEqual(pinned.cache_control.max_age, 365 * 24 * 60 * 60)
+        self.client.post('/login', json={'username': self.name, 'password': self.local_password})
+        self.assertEqual(self.client.get('/association/').text.count(f'assets/bar-panorama.webp?v={version}'), 2)
+
+    def test_tavern_asset_urls_only_change_for_modified_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            assets = root / 'assets'
+            assets.mkdir()
+            background, frame = assets / 'background.webp', assets / 'frame.svg'
+            background.write_bytes(b'old')
+            frame.write_bytes(b'unchanged')
+            (root / 'tavern.css').write_text(
+                'a{background:url("assets/background.webp")} b{background:url("assets/frame.svg")}', encoding='utf-8',
+            )
+            with patch.object(app_module.association.server, 'ROOT', root):
+                old = self.client.get('/association/tavern.css').text
+                self.assertIn(f'background.webp?v={hashlib.sha256(b"old").hexdigest()}', old)
+                unchanged = hashlib.sha256(frame.read_bytes()).hexdigest()
+                self.assertIn(f'frame.svg?v={unchanged}', old)
+
+                background.write_bytes(b'new artwork')
+                updated = self.client.get('/association/tavern.css').text
+                self.assertIn(f'background.webp?v={hashlib.sha256(b"new artwork").hexdigest()}', updated)
+                self.assertIn(f'frame.svg?v={unchanged}', updated)
+                self.assertNotIn(hashlib.sha256(b"old").hexdigest(), updated)
+
+                old_url = '/association/assets/background.webp?v=' + hashlib.sha256(b'old').hexdigest()
+                with self.client.get(old_url) as response:
+                    self.assertEqual(response.data, b'new artwork')
+                    self.assertTrue(response.cache_control.no_cache)
+                    self.assertFalse(response.cache_control.immutable)
 
     def test_reward_photos_edits_and_listing_preserve_redemptions(self):
         admin = self._login_admin()
