@@ -8,7 +8,7 @@ import time
 from contextlib import closing
 from email.headerregistry import Address
 
-from flask import Blueprint, current_app, jsonify, render_template, request
+from flask import Blueprint, Response, current_app, jsonify, render_template, request
 
 from common import ROLE_NAMES, current_user, get_db, login_required
 from modules import mail_service
@@ -218,7 +218,9 @@ def overview():
                 for r in user_rows
             ]
             payload["rewards"] = [
-                dict(r) for r in db.execute("SELECT id, title, price, stock FROM rewards WHERE active=1 ORDER BY id DESC")
+                dict(r) for r in db.execute("""SELECT r.id, r.title, r.price, r.stock, r.active, r.revision,
+                    EXISTS(SELECT 1 FROM redemptions d WHERE d.reward=r.id) AS has_redemptions
+                    FROM rewards r ORDER BY r.active DESC, r.id DESC""")
             ]
             payload["redemptions"] = [
                 dict(r)
@@ -796,6 +798,25 @@ def update_reward_stock(rid):
     return jsonify(ok=True)
 
 
+@bp.post("/api/guild-hub/rewards/<int:rid>/edit")
+@login_required
+def edit_reward(rid):
+    actor = _require_internal_admin()
+    body = _json_body()
+    revision = body.get("revision")
+    if type(revision) is not int or not 0 <= revision <= 2**53-1:
+        raise server.Problem(400, "请刷新奖赏后再修改")
+    price = rewards.validate_price(body.get("price"), server.Problem)
+    stock = rewards.validate_stock(body.get("stock"), server.Problem)
+    image = server.read_image(body) if "image" in body else None
+    with closing(_connect()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        rewards.update_details(db, rid, revision, price, stock, image, server.Problem)
+        server.record_audit(db, "rewards", "edit", f"#{rid}", actor["id"], actor["name"],
+                            {"price": price, "stock": stock, "photo_changed": image is not None})
+    return jsonify(ok=True)
+
+
 @bp.post("/api/guild-hub/rewards/<int:rid>/remove")
 @login_required
 def remove_reward(rid):
@@ -807,13 +828,26 @@ def remove_reward(rid):
     return jsonify(ok=True)
 
 
+@bp.post("/api/guild-hub/rewards/<int:rid>/delete")
+@login_required
+def delete_reward(rid):
+    actor = _require_internal_admin()
+    with closing(_connect()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        title = rewards.delete_unused(db, rid, server.Problem)
+        server.record_audit(db, "rewards", "delete", f"#{rid}", actor["id"], actor["name"], {"title": title})
+    return jsonify(ok=True)
+
+
 @bp.get("/api/guild-hub/rewards/<int:rid>/photo")
 @login_required
 def reward_photo(rid):
     _require_internal_admin()
     with closing(_connect()) as db:
-        result = rewards.dispatch(db, f"/api/rewards/photo/{rid}", None, "admin", "admin", server.field, server.read_image, server.Problem)
-    return jsonify(ok=True, **result)
+        mime, data = rewards.photo(db, rid, server.Problem, include_inactive=True)
+    if request.args.get("raw") == "1":
+        return Response(data, mimetype=mime)
+    return jsonify(ok=True, image=rewards.photo_data_url(mime, data))
 
 
 @bp.post("/api/guild-hub/mail")

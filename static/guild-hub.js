@@ -6,10 +6,11 @@
 
   let state = null;
   let activeTab = 'quests';
+  let editingReward = null;
 
   const MARK_LABELS = { '视': '视觉', '机': '机械', '控': '电控', '宣': '宣传', '硬': '硬件' };
   const ROLE_LABELS = { member: '成员', reader: '只读', admin: '协会管理员' };
-  const ACTION_LABELS = { publish: '发布', edit: '修改', withdraw: '撤回', restore: '恢复发布', approve: '审核通过', reject: '审核打回' };
+  const ACTION_LABELS = { publish: '发布', edit: '修改', withdraw: '撤回', restore: '恢复发布', approve: '审核通过', reject: '审核打回', remove: '下架', delete: '删除' };
   const CATEGORY_LABELS = { quests: '委托任务', deliveries: '交付审核', users: '外部用户', rewards: '奖赏柜台', mail: '邮件配置' };
   const MAIL_SOURCE_LABELS = {
     preview: '当前使用主系统开发预览模式（输出 .eml 至预览目录）',
@@ -46,7 +47,9 @@
     const res = await BusinessUI.fetch(url, options);
     const data = await res.json().catch(() => ({ ok: false, error: '服务端响应异常' }));
     if (!res.ok || data.ok === false) {
-      throw new Error(data.error || '操作失败');
+      const error = new Error(data.error || '操作失败');
+      error.status = res.status;
+      throw error;
     }
     return data;
   }
@@ -440,59 +443,78 @@
     }));
   }
 
+  function readRewardPhoto(file) {
+    if (file.size > 5 * 1024 * 1024) throw new Error('奖赏图片最多 5 MB');
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(',')[1]);
+      reader.onerror = () => reject(new Error('读取图片失败'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function openRewardEditor(item) {
+    editingReward = { ...item };
+    const form = document.getElementById('guild-reward-edit-form');
+    form.reset();
+    form.elements.price.value = item.price;
+    form.elements.stock.value = item.stock;
+    document.getElementById('guild-reward-edit-title').textContent = `编辑奖赏「${item.title}」`;
+    document.getElementById('guild-reward-edit-error').hidden = true;
+    openDialog('guild-reward-edit-dialog');
+  }
+
+  function rewardAction(item, label, operation, question, message) {
+    const button = el('button', 'btn sm danger', label);
+    button.type = 'button';
+    button.addEventListener('click', async () => {
+      if (!confirm(question)) return;
+      button.disabled = true;
+      try {
+        await apiJson(`/api/guild-hub/rewards/${item.id}/${operation}`, {});
+        setFeedback(message);
+        await refresh();
+      } catch (err) {
+        setFeedback(err.message, true);
+      } finally {
+        button.disabled = false;
+      }
+    });
+    return button;
+  }
+
   function renderRewardsAndMail() {
     const grid = document.getElementById('guild-rewards-grid');
     if (!grid || !state.rewards) return;
     if (!state.rewards.length) {
-      grid.replaceChildren(el('p', 'ux-note', '暂无在架奖赏。'));
+      grid.replaceChildren(el('p', 'ux-note', '暂无奖赏。'));
     } else {
       grid.replaceChildren(...state.rewards.map(item => {
         const card = el('article', 'guild-reward-card');
+        const photo = el('a');
+        photo.href = `/api/guild-hub/rewards/${item.id}/photo?raw=1&v=${item.revision}`;
+        photo.dataset.imagePreview = '';
+        photo.dataset.imageName = item.title;
+        photo.setAttribute('aria-label', `查看「${item.title}」大图`);
         const img = new Image();
         img.alt = item.title;
-        apiJson(`/api/guild-hub/rewards/${item.id}/photo`)
-          .then(res => { img.src = res.image; })
-          .catch(() => { img.alt = '图片加载失败'; });
+        img.loading = 'lazy';
+        img.src = photo.href;
+        photo.append(img);
 
-        const stockForm = el('form', 'guild-inline-actions');
-        const stockInput = document.createElement('input');
-        stockInput.type = 'number';
-        stockInput.min = '0';
-        stockInput.step = '1';
-        stockInput.required = true;
-        stockInput.value = item.stock;
-        stockInput.style.width = '88px';
-        const saveBtn = el('button', 'btn sm', '保存库存');
-        saveBtn.type = 'submit';
-        stockForm.append(stockInput, saveBtn);
-        stockForm.addEventListener('submit', async e => {
-          e.preventDefault();
-          try {
-            await apiJson(`/api/guild-hub/rewards/${item.id}/stock`, {
-              stock: Number(stockInput.value),
-              previous: item.stock,
-            });
-            setFeedback(`奖赏「${item.title}」库存已更新。`);
-            await refresh();
-          } catch (err) {
-            setFeedback(err.message, true);
-          }
-        });
+        const actions = el('div', 'guild-inline-actions');
+        const edit = el('button', 'btn sm', '编辑');
+        edit.type = 'button';
+        edit.addEventListener('click', () => openRewardEditor(item));
+        actions.append(edit);
+        if (item.active) actions.append(rewardAction(item, '下架', 'remove',
+          `确认下架「${item.title}」？下架后酒馆不再展示，兑换记录会保留。`, `奖赏「${item.title}」已下架。`));
+        if (!item.has_redemptions) actions.append(rewardAction(item, '删除', 'delete',
+          `确认永久删除「${item.title}」及其图片？此操作无法撤销。`, `奖赏「${item.title}」已删除。`));
 
-        const delBtn = el('button', 'btn sm danger', '下架');
-        delBtn.type = 'button';
-        delBtn.addEventListener('click', async () => {
-          if (!confirm(`确认下架「${item.title}」？历史兑换记录会保留。`)) return;
-          try {
-            await apiJson(`/api/guild-hub/rewards/${item.id}/remove`, {});
-            setFeedback(`奖赏「${item.title}」已下架。`);
-            await refresh();
-          } catch (err) {
-            setFeedback(err.message, true);
-          }
-        });
-
-        card.append(img, el('h3', '', item.title), el('p', 'ux-note', `${item.price} 铜币 · 库存 ${item.stock} 件`), stockForm, delBtn);
+        const status = item.active ? '在架' : '已下架';
+        card.append(photo, el('h3', '', item.title),
+          el('p', 'ux-note', `${status} · ${item.price} 铜币 · 库存 ${item.stock} 件`), actions);
         return card;
       }));
     }
@@ -818,23 +840,50 @@
       return;
     }
     try {
-      const dataUrl = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = () => reject(new Error('读取图片失败'));
-        reader.readAsDataURL(file);
-      });
       await apiJson('/api/guild-hub/rewards', {
         title: form.elements.title.value,
         price: Number(form.elements.price.value),
         stock: Number(form.elements.stock.value),
-        image: dataUrl.split(',')[1],
+        image: await readRewardPhoto(file),
       });
       form.reset();
       setFeedback('奖赏已上架。');
       await refresh();
     } catch (e) {
       setFeedback(e.message, true);
+    }
+  });
+
+  document.getElementById('guild-reward-edit-form')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const item = editingReward;
+    const error = document.getElementById('guild-reward-edit-error');
+    const submit = form.querySelector('button[type="submit"]');
+    error.hidden = true;
+    submit.disabled = true;
+    try {
+      const file = form.elements.photo.files[0];
+      const payload = {
+        revision: item.revision,
+        price: form.elements.price.valueAsNumber,
+        stock: form.elements.stock.valueAsNumber,
+      };
+      if (file) payload.image = await readRewardPhoto(file);
+      await apiJson(`/api/guild-hub/rewards/${item.id}/edit`, payload);
+      if (editingReward === item) closeDialog('guild-reward-edit-dialog');
+      setFeedback(`奖赏「${item.title}」已更新。`);
+      await refresh();
+    } catch (err) {
+      if (editingReward === item && form.closest('dialog').open) {
+        error.textContent = err.message;
+        error.hidden = false;
+      } else {
+        setFeedback(err.message, true);
+      }
+      if (err.status === 409) await refresh().catch(() => {});
+    } finally {
+      submit.disabled = false;
     }
   });
 

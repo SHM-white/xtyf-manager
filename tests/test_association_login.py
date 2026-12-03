@@ -14,9 +14,9 @@ from test_tasks import app_module
 from common import DB_PATH
 
 
-def _tiny_png_b64():
+def _tiny_png_b64(color=(210, 170, 90)):
     buf = io.BytesIO()
-    Image.new('RGB', (8, 8), (210, 170, 90)).save(buf, format='PNG')
+    Image.new('RGB', (8, 8), color).save(buf, format='PNG')
     return base64.b64encode(buf.getvalue()).decode('ascii')
 
 
@@ -72,6 +72,64 @@ class AssociationIntegrationTest(unittest.TestCase):
         anon_root = self.client.get('/')
         self.assertEqual(anon_root.status_code, 302)
         self.assertIn('/login?next=/', anon_root.headers['Location'])
+
+    def test_reward_photos_edits_and_deletion_preserve_redemptions(self):
+        admin = self._login_admin()
+        hub = '/api/guild-hub/rewards'
+        tavern = '/association/api/rewards'
+        title = f'奖赏-{self.name}'
+        image = _tiny_png_b64()
+        self.assertEqual(admin.post(hub, json=dict(title=title, price=6, stock=3, image=image)).status_code, 200)
+
+        def reward(named=title):
+            items = admin.get('/api/guild-hub/overview').json['rewards']
+            return next(item for item in items if item['title'] == named)
+
+        rid = reward()['id']
+        tavern_photo = f'{tavern}/photo/{rid}'
+        hub_photo = f'{hub}/{rid}/photo'
+        self.assertEqual(self.client.get(f'{tavern_photo}?raw=1').status_code, 401)
+        self.assertEqual(self.client.post('/login', json=dict(username=self.name, password=self.local_password)).status_code, 200)
+        self.assertEqual(admin.get(f'{tavern_photo}?raw=1').data, base64.b64decode(image))
+        response = self.client.get(f'{tavern_photo}?raw=1')
+        self.assertEqual(response.mimetype, 'image/png')
+        self.assertEqual(response.data, base64.b64decode(image))
+        self.assertEqual(self.client.get(tavern_photo).json['image'], f'data:image/png;base64,{image}')
+
+        with closing(sqlite3.connect(app_module.app.config['ASSOCIATION_DB'])) as db, db:
+            quest = db.execute("INSERT INTO quests(name,detail,mark,coins) VALUES('测试','测试','视',30)").lastrowid
+            db.execute("INSERT INTO progress VALUES (?,?,'done',0)", (self.name, quest))
+        first = dict(id=rid, price=6, request=uuid4().hex)
+        self.assertEqual(self.client.post(f'{tavern}/redeem', json=first).status_code, 200)
+
+        replacement = _tiny_png_b64((70, 80, 130))
+        edit = dict(revision=reward()['revision'], price=8, stock=4, image=replacement)
+        self.assertEqual(admin.post(f'{hub}/{rid}/edit', json=edit).status_code, 200)
+        self.assertEqual(admin.post(f'{hub}/{rid}/edit', json=edit).status_code, 409)
+        self.assertEqual(self.client.get(f'{tavern_photo}?raw=1').data, base64.b64decode(replacement))
+        self.assertEqual(admin.get(f'{hub_photo}?raw=1').data, base64.b64decode(replacement))
+        self.assertEqual(self.client.post(f'{tavern}/redeem', json=first).status_code, 200)
+        second = dict(id=rid, price=6, request=uuid4().hex)
+        self.assertEqual(self.client.post(f'{tavern}/redeem', json=second).status_code, 409)
+        self.assertEqual(reward()['stock'], 4)
+        self.assertEqual(self.client.post(f'{tavern}/redeem', json=dict(second, price=8)).status_code, 200)
+        self.assertEqual(reward()['stock'], 3)
+
+        self.assertEqual(admin.post(f'{hub}/{rid}/remove', json={}).status_code, 200)
+        self.assertFalse(reward()['active'])
+        self.assertTrue(reward()['has_redemptions'])
+        self.assertEqual(self.client.get(f'{tavern_photo}?raw=1').status_code, 404)
+        self.assertEqual(admin.get(f'{hub_photo}?raw=1').status_code, 200)
+        self.assertEqual(admin.post(f'{hub}/{rid}/delete', json={}).status_code, 409)
+        orders = self.client.get(tavern).json['history']
+        self.assertEqual([order['cost'] for order in orders], [8, 6])
+
+        mistake = f'{title}-误建'
+        self.assertEqual(admin.post(hub, json=dict(title=mistake, price=2, stock=1, image=image)).status_code, 200)
+        mistaken_id = reward(mistake)['id']
+        self.assertEqual(admin.post(f'{hub}/{mistaken_id}/remove', json={}).status_code, 200)
+        self.assertEqual(admin.post(f'{hub}/{mistaken_id}/delete', json={}).status_code, 200)
+        self.assertEqual(admin.get(f'{hub}/{mistaken_id}/photo?raw=1').status_code, 404)
 
     def test_manager_wins_collision_and_disable_revokes_access(self):
         admin = self._login_admin()

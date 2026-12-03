@@ -34,15 +34,21 @@ function mountRewards(page) {
     if (!state.items.length) catalogue.append(node('p', '暂无上架奖赏。'));
     for (const item of state.items) {
       const card = node('article', '');
+      const photo = node('a', '');
+      photo.href = `api/rewards/photo/${item.id}?raw=1&v=${item.revision}`;
+      photo.dataset.imagePreview = '';
+      photo.dataset.imageName = item.title;
+      photo.setAttribute('aria-label', `查看「${item.title}」大图`);
       const img = new Image();
       img.alt = item.title;
-      guildRequest('rewards/photo/' + item.id).then(result => { img.src = result.image; })
-        .catch(() => { img.alt = '照片暂时无法加载'; });
+      img.loading = 'lazy';
+      img.src = photo.href;
+      photo.append(img);
       const buy = actionButton('兑换', async () => {
         if (!confirm(`用 ${item.price} 铜币兑换「${item.title}」？`)) return;
         if (!pending.has(item.id)) pending.set(item.id, crypto.randomUUID());
         try {
-          await guildRequest('rewards/redeem', { id: item.id, request: pending.get(item.id) });
+          await guildRequest('rewards/redeem', { id: item.id, price: item.price, request: pending.get(item.id) });
         } catch (problem) {
           if (problem.status === 409) await refresh();
           throw problem;
@@ -54,7 +60,7 @@ function mountRewards(page) {
       });
       buy.disabled = item.stock === 0 || state.role === 'reader' || state.balance < item.price;
       if (buy.disabled) buy.textContent = !item.stock ? '已兑完' : state.role === 'reader' ? '只读账号' : '铜币不足';
-      card.append(img, node('h3', item.title), node('p', item.price + ' 铜币 · 剩余 ' + item.stock + ' 件'), buy);
+      card.append(photo, node('h3', item.title), node('p', item.price + ' 铜币 · 剩余 ' + item.stock + ' 件'), buy);
       catalogue.append(card);
     }
     const history = page.querySelector('#history');

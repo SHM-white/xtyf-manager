@@ -22,10 +22,9 @@ def initialize(db):
             mime TEXT NOT NULL,
             photo BLOB NOT NULL,
             active INTEGER NOT NULL DEFAULT 1,
-            stock INTEGER NOT NULL DEFAULT 1 CHECK(stock >= 0)
+            stock INTEGER NOT NULL DEFAULT 1 CHECK(stock >= 0),
+            revision INTEGER NOT NULL DEFAULT 0
         );
-        CREATE TRIGGER IF NOT EXISTS fixed_reward_price BEFORE UPDATE OF price ON rewards
-            WHEN NEW.price != OLD.price BEGIN SELECT RAISE(ABORT,'fixed price'); END;
         CREATE TABLE IF NOT EXISTS redemptions(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             member TEXT NOT NULL,
@@ -37,6 +36,7 @@ def initialize(db):
             retry INTEGER NOT NULL DEFAULT 0,
             UNIQUE(member, request)
         );
+        CREATE INDEX IF NOT EXISTS idx_redemptions_reward ON redemptions(reward);
         CREATE TABLE IF NOT EXISTS mail_config(
             id INTEGER PRIMARY KEY CHECK(id = 1),
             host TEXT NOT NULL DEFAULT '',
@@ -49,6 +49,11 @@ def initialize(db):
             use_override INTEGER NOT NULL DEFAULT 0
         );
     """)
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if "revision" not in {row[1] for row in db.execute("PRAGMA table_info(rewards)")}:
+            db.execute("ALTER TABLE rewards ADD COLUMN revision INTEGER NOT NULL DEFAULT 0")
+        db.execute("DROP TRIGGER IF EXISTS fixed_reward_price")
 
 
 def effective_mail_config(db, manager_settings=None, *, dev_bypass=False):
@@ -96,21 +101,63 @@ def balance(db, name):
                       (name, name)).fetchone()[0]
 
 
+def photo(db, item, problem, *, include_inactive=False):
+    row = db.execute("SELECT mime,photo FROM rewards WHERE id=? AND (active=1 OR ?)",
+                     (str(item), include_inactive)).fetchone()
+    if not row:
+        raise problem(404, "找不到奖赏图片")
+    return row["mime"], row["photo"]
+
+
+def photo_data_url(mime, data):
+    return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
+
+
+def validate_stock(stock, problem):
+    if type(stock) is not int or not 0 <= stock <= 2**53-1:
+        raise problem(400, "库存必须是非负整数")
+    return stock
+
+
+def validate_price(price, problem):
+    if type(price) is not int or not 1 <= price <= 1000000:
+        raise problem(400, "价格须为 1 至 1000000 铜币的整数")
+    return price
+
+
+def update_details(db, item, revision, price, stock, image, problem):
+    mime, data = image if image is not None else (None, None)
+    changed = db.execute(
+        """UPDATE rewards SET price=?, stock=?, mime=COALESCE(?,mime), photo=COALESCE(?,photo),
+           revision=revision+1 WHERE id=? AND revision=?""",
+        (price, stock, mime, data, str(item), revision),
+    )
+    if not changed.rowcount:
+        raise problem(409, "奖赏或库存已变化，请刷新后再修改")
+
+
+def delete_unused(db, item, problem):
+    row = db.execute("SELECT title FROM rewards WHERE id=?", (str(item),)).fetchone()
+    if not row:
+        raise problem(404, "奖赏不存在或已删除")
+    if db.execute("SELECT 1 FROM redemptions WHERE reward=? LIMIT 1", (str(item),)).fetchone():
+        raise problem(409, "已有兑换记录，请使用下架")
+    db.execute("DELETE FROM rewards WHERE id=?", (str(item),))
+    return row["title"]
+
+
 def dispatch(db, path, body, name, role, field, read_image, problem):
     if path == "/api/rewards" and body is None:
         history = db.execute("""SELECT d.id,d.member,r.title,d.cost,d.created,d.mail FROM redemptions d
             JOIN rewards r ON r.id=d.reward WHERE ?='admin' OR d.member=? ORDER BY d.id DESC""", (role,name))
         result = {"role": role, "balance": balance(db,name), "history": [dict(r) for r in history],
-                  "items": [dict(r) for r in db.execute("SELECT id,title,price,stock FROM rewards WHERE active=1 ORDER BY id DESC")]}
+                  "items": [dict(r) for r in db.execute("SELECT id,title,price,stock,revision FROM rewards WHERE active=1 ORDER BY id DESC")]}
         if role == "admin":
             config = db.execute("SELECT host,port,mode,sender,recipient,username FROM mail_config").fetchone()
             result["config"] = dict(config) if config else None
         return result
     if path.startswith("/api/rewards/photo/") and body is None:
-        row = db.execute("SELECT mime,photo FROM rewards WHERE id=? AND active=1",(path.rsplit("/",1)[1],)).fetchone()
-        if not row:
-            raise problem(404,"物品已下架")
-        return {"image": "data:"+row["mime"]+";base64,"+base64.b64encode(row["photo"]).decode()}
+        return {"image": photo_data_url(*photo(db, path.rsplit("/", 1)[1], problem))}
     if path == "/api/rewards/redeem" and body is not None:
         if role == "reader":
             raise problem(403,"只读账号不能兑换")
@@ -126,32 +173,30 @@ def dispatch(db, path, body, name, role, field, read_image, problem):
         row = db.execute("SELECT price,stock FROM rewards WHERE id=? AND active=1",(item,)).fetchone()
         if not row:
             raise problem(409,"物品已下架")
+        if "price" in body and validate_price(body["price"], problem) != row["price"]:
+            raise problem(409, "奖赏价格已变化，请重新确认后兑换")
         if row["stock"] == 0:
             raise problem(409,"奖赏已兑完")
         if balance(db,name) < row["price"]:
             raise problem(409,"铜币不足")
-        db.execute("UPDATE rewards SET stock=stock-1 WHERE id=?", (item,))
+        db.execute("UPDATE rewards SET stock=stock-1, revision=revision+1 WHERE id=?", (item,))
         db.execute("INSERT INTO redemptions(member,reward,cost,created,request) VALUES(?,?,?,?,?)",
                    (name,item,row["price"],int(time.time()),key))
         return {}
     if role != "admin":
         raise problem(403,"需要管理员权限")
     if path in ("/api/rewards/add", "/api/rewards/stock") and body is not None:
-        stock = body.get("stock", 1) if path.endswith("/add") else body.get("stock")
-        if type(stock) is not int or not 0 <= stock <= 2**53-1:
-            raise problem(400,"库存必须是非负整数")
+        stock = validate_stock(body.get("stock", 1) if path.endswith("/add") else body.get("stock"), problem)
         if path.endswith("/stock"):
             item, previous = body.get("id"), body.get("previous")
             if type(item) is not int or not 0 < item <= 2**63-1 or type(previous) is not int or not 0 <= previous <= 2**53-1:
                 raise problem(400,"请重新选择奖赏")
-            if not db.execute("UPDATE rewards SET stock=? WHERE id=? AND active=1 AND stock=?",
+            if not db.execute("UPDATE rewards SET stock=?, revision=revision+1 WHERE id=? AND active=1 AND stock=?",
                               (stock,item,previous)).rowcount:
                 raise problem(409,"库存已变化或奖赏已下架，请刷新后再修改")
             return {}
     if path == "/api/rewards/add" and body is not None:
-        price = body.get("price")
-        if type(price) is not int or not 1 <= price <= 1000000:
-            raise problem(400,"价格须为 1 至 1000000 铜币的整数")
+        price = validate_price(body.get("price"), problem)
         title = field(body,"title",80)
         mime, data = read_image(body)
         db.execute("INSERT INTO rewards(title,price,mime,photo,stock) VALUES(?,?,?,?,?)",(title,price,mime,data,stock))
@@ -160,7 +205,7 @@ def dispatch(db, path, body, name, role, field, read_image, problem):
         item = body.get("id")
         if type(item) is not int or not 0 < item <= 2**63-1:
             raise problem(400,"请选择物品")
-        db.execute("UPDATE rewards SET active=0 WHERE id=?", (item,))
+        db.execute("UPDATE rewards SET active=0, revision=revision+1 WHERE id=? AND active=1", (item,))
         return {}
     if path == "/api/rewards/mail" and body is not None:
         host = field(body,"host",253)

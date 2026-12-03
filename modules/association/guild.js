@@ -273,6 +273,7 @@ async function visit(url, push) {
     document.title = next.title;
     const nextBody = document.importNode(next.body, true);
     if (animateTransition) nextBody.classList.add('guild-entering');
+    window.ImageViewer?.close();
     document.body.replaceWith(nextBody);
     mount(document.body, activeScreen.signal);
     syncTavernChrome();
