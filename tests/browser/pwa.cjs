@@ -118,7 +118,8 @@ async function cacheSnapshot(target) {
   await page.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
   await hint.waitFor({state:'hidden'});
   passed.push('guild install prompt sits beside or above the task list and hides after installation');
-  await page.setViewportSize({width:1280,height:900});
+  await page.emulateMedia({reducedMotion:null});
+  await page.setViewportSize({width:375,height:812});
 
   phase='camera denial and file controls under the worker';
   await page.goto(base+'/assets');await page.locator('#asset-content[aria-busy=false]').waitFor();
