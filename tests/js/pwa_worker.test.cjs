@@ -148,3 +148,18 @@ test('guild notifications render fixed text and only open approved sites', async
  await f.dispatch('notificationclick',undefined,{notification:{close(){},data:{kind:'quest'}}});
  assert.deepEqual(f.opened,[origin+'/association/profile.html',origin+'/association/?view=commissions']);
 });
+
+test('mirrored mail only exposes notification kinds and never verification messages', async () => {
+ const f = fixture();
+ for (const kind of ['assignment','personal_digest','team_digest','countdown','mail_test','reward_queue','reward_update']) {
+  await f.dispatch('push',undefined,{data:{json:()=>({kind,body:'private email content'})}});
+ }
+ for (const kind of ['verify','password_recovery']) {
+  await f.dispatch('push',undefined,{data:{json:()=>({kind,body:'123456'})}});
+ }
+ assert.equal(f.notifications.length,7);
+ assert.equal(JSON.stringify(f.notifications).includes('private email content'),false);
+ await f.dispatch('notificationclick',undefined,{notification:{close(){},data:{kind:'assignment'}}});
+ await f.dispatch('notificationclick',undefined,{notification:{close(){},data:{kind:'reward_queue'}}});
+ assert.deepEqual(f.opened,[origin+'/tasks',origin+'/guild']);
+});

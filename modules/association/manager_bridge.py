@@ -41,12 +41,17 @@ def install(app):
 
 
 def start_mail_worker(app):
+    def mirror(recipient, order):
+        with app.app_context():
+            web_push.mirror_redemption_mail(recipient, order)
+
     threading.Thread(
         target=rewards.notify_loop,
         args=(
             app.config["ASSOCIATION_DB"],
             lambda: app.config.get("MAIL_SETTINGS"),
             lambda: bool(app.config.get("DEV_AUTH_BYPASS")),
+            mirror,
         ),
         daemon=True,
     ).start()

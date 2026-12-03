@@ -5,9 +5,11 @@ import json
 import os
 import re
 import secrets
+import sqlite3
 import threading
 import time
 from contextlib import closing
+from email.utils import getaddresses
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -43,6 +45,12 @@ CREATE TABLE IF NOT EXISTS guild_push_outbox (
 );
 CREATE INDEX IF NOT EXISTS guild_push_ready ON guild_push_outbox(available_at, id);
 CREATE INDEX IF NOT EXISTS guild_push_subscription ON guild_push_outbox(subscription_id);
+CREATE INDEX IF NOT EXISTS guild_push_member ON guild_push_subscriptions(member_id);
+CREATE TABLE IF NOT EXISTS guild_push_mirrored_mail (
+    event_key TEXT PRIMARY KEY,
+    forget_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS guild_push_mirrored_mail_expiry ON guild_push_mirrored_mail(forget_at);
 CREATE TRIGGER IF NOT EXISTS guild_push_forget_jobs AFTER DELETE ON guild_push_subscriptions
 BEGIN
     DELETE FROM guild_push_outbox WHERE subscription_id=OLD.id;
@@ -215,6 +223,49 @@ def enqueue(db, kind, *, owner=None):
     )
 
 
+def mirror_member_mail(member_id, kind, event_key):
+    """The mail worker can enqueue even when the VAPID key is only installed on the web service."""
+    path = current_app.config.get("ASSOCIATION_DB")
+    if not path or not current_app.config.get("PWA_ENABLED"):
+        return
+    now = int(time.time())
+    try:
+        with closing(sqlite3.connect(path, timeout=2)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM guild_push_mirrored_mail WHERE forget_at<=?", (now,))
+            seen = db.execute(
+                """INSERT OR IGNORE INTO guild_push_mirrored_mail(event_key,forget_at)
+                   SELECT ?,? WHERE EXISTS (SELECT 1 FROM guild_push_subscriptions WHERE member_id=?)""",
+                (event_key, now + 7 * 86400, member_id),
+            )
+            if seen.rowcount:
+                db.execute(
+                    """INSERT INTO guild_push_outbox(subscription_id,kind,available_at,expires_at)
+                       SELECT id,?,?,? FROM guild_push_subscriptions WHERE member_id=?""",
+                    (kind, now, now + LIFETIME, member_id),
+                )
+    except sqlite3.Error:
+        current_app.logger.warning("邮件的并行推送未能入队")
+
+
+def mirror_redemption_mail(recipient, order):
+    # The configured recipient can be an external or shared mailbox. Only mirror a unique verified admin.
+    try:
+        addresses = getaddresses([recipient])
+        if len(addresses) != 1 or not addresses[0][1]:
+            return
+        members = get_db().execute(
+            """SELECT m.id,m.role FROM member_email e JOIN members m ON m.id=e.member_id
+               WHERE lower(e.address)=lower(?) AND e.verified=1 AND m.is_active=1 AND m.deleted_at IS NULL
+               LIMIT 2""",
+            (addresses[0][1],),
+        ).fetchall()
+        if len(members) == 1 and members[0]["role"] == "admin":
+            mirror_member_mail(members[0]["id"], "reward_queue", f'guild-redemption:{order["id"]}:{order["created"]}')
+    except (ValueError, sqlite3.Error):
+        current_app.logger.warning("兑换邮件的并行推送未能入队")
+
+
 def _active_owner(db, job):
     if job["member_id"] is not None:
         member = get_db().execute(
@@ -266,6 +317,11 @@ def deliver_one(db, settings):
                    (now + 90, job["job_id"]))
     if job["vapid_key"] != settings["public"] or not _allowed_endpoint(job["endpoint"]) or not _active_owner(db, job):
         code = 410
+    elif job["kind"] == "reward_queue" and not get_db().execute(
+        "SELECT 1 FROM members WHERE id=? AND role='admin'", (job["member_id"],),
+    ).fetchone():
+        # A role change invalidates this notice but leaves the device subscribed.
+        code = 204
     else:
         code = _send(job, settings)
     with db:

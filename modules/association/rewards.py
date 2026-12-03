@@ -330,7 +330,7 @@ def send_mail(config, message):
         connection.send_message(message)
 
 
-def notify_next(db, manager_settings=None, dev_bypass=False):
+def notify_next(db, manager_settings=None, dev_bypass=False, mirror=None):
     config = effective_mail_config(db, manager_settings, dev_bypass=dev_bypass)
     if not config:
         return False
@@ -344,6 +344,8 @@ def notify_next(db, manager_settings=None, dev_bypass=False):
         if order["status"] == "cancelled":
             send_cancellation_notice(config, order)
         else:
+            if mirror and config["mode"] != "preview":
+                mirror(config["recipient"], order)
             send_notice(config, order)
         status, retry = "sent", 0
     except (OSError, smtplib.SMTPException, ValueError):
@@ -354,14 +356,14 @@ def notify_next(db, manager_settings=None, dev_bypass=False):
     return True
 
 
-def notify_loop(database, settings_getter=None, dev_bypass_getter=None):
+def notify_loop(database, settings_getter=None, dev_bypass_getter=None, mirror=None):
     with closing(sqlite3.connect(database, timeout=15)) as db:
         db.row_factory = sqlite3.Row
         while True:
             try:
                 mgr_cfg = settings_getter() if settings_getter else None
                 dev_flag = bool(dev_bypass_getter()) if dev_bypass_getter else False
-                if notify_next(db, mgr_cfg, dev_flag):
+                if notify_next(db, mgr_cfg, dev_flag, mirror=mirror):
                     continue
             except sqlite3.OperationalError:
                 pass

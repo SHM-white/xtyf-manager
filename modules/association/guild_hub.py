@@ -966,6 +966,7 @@ def manage_redemption(oid, action):
                           mail=?, retry=0, revision=revision+1 WHERE id=?""",
                        (reason, recipient, "pending" if recipient else "skipped", oid))
             after["status"] = "cancelled"
+            web_push.enqueue(db, "reward_update", owner=order["member"])
         server.record_audit(db, "redemptions", action, f"#{oid}", actor["id"], actor["name"],
                             {"member": order["member"], "before": before, "after": after,
                              "reason": reason, "mail_queued": bool(recipient)})

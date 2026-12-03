@@ -8,6 +8,7 @@ import os
 import time
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import tarfile
 import tempfile
@@ -176,6 +177,29 @@ class TestPWA(unittest.TestCase):
         self.assertTrue(headers.get('authorization'))
         self.assertEqual(headers['content-encoding'], 'aes128gcm')
         self.assertNotIn(b'{"kind"', sending.call_args.kwargs['data'])
+
+    def test_redemption_mail_push_requires_a_single_verified_internal_admin(self):
+        order = {'id': 19, 'created': 123}
+        with app_module.app.app_context(), closing(sqlite3.connect(':memory:')) as db:
+            db.row_factory = sqlite3.Row
+            db.executescript("""
+                CREATE TABLE members(id INTEGER PRIMARY KEY,role TEXT,is_active INTEGER,deleted_at TEXT);
+                CREATE TABLE member_email(member_id INTEGER,address TEXT,verified INTEGER);
+                INSERT INTO members VALUES (10,'admin',1,NULL),(11,'member',1,NULL),(12,'admin',1,NULL);
+                INSERT INTO member_email VALUES
+                    (10,'admin@example.com',1),(11,'member@example.com',1),(12,'unverified@example.com',0);
+            """)
+            with patch.object(web_push, 'get_db', return_value=db), patch.object(web_push, 'mirror_member_mail') as mirror:
+                for recipient in ('member@example.com', 'unverified@example.com', 'external@example.com',
+                                  'admin@example.com, member@example.com'):
+                    web_push.mirror_redemption_mail(recipient, order)
+                mirror.assert_not_called()
+                web_push.mirror_redemption_mail('Reviewer <ADMIN@example.com>', order)
+                mirror.assert_called_once_with(10, 'reward_queue', 'guild-redemption:19:123')
+                mirror.reset_mock()
+                db.execute("INSERT INTO member_email VALUES (11,'admin@example.com',1)")
+                web_push.mirror_redemption_mail('admin@example.com', order)
+                mirror.assert_not_called()
 
     def test_guild_push_lifecycle_and_review_isolation(self):
         app = app_module.app

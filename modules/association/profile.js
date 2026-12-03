@@ -242,7 +242,7 @@ function mountGuildPush(panel, pwa, signal) {
     } else if (settings.endpoint && subscription?.endpoint !== settings.endpoint) {
       message.textContent = '原有通知订阅已失效，请关闭后重新开启。';
     } else {
-      message.textContent = settings.endpoint ? '已开启新委托和交付审核通知。' : '开启后可收到新委托和交付审核结果。';
+      message.textContent = settings.endpoint ? '已开启此设备的应用通知。' : '开启后可在设备上收到委托、审核和兑换提醒。';
     }
   }
 
