@@ -136,7 +136,8 @@ async function main(){
     assert.deepEqual(Buffer.from(downloaded),await labelResponse.body,'download retains the generated preview bytes');
     const metadata=await ui.locator('#asset-label-download').evaluate(async (_a,downloaded)=>{
       const pdf=await import('/vendor/pdfjs/pdf.mjs');
-      // Match the product: static CMaps load in the worker, not the native business fetch adapter.
+      pdf.GlobalWorkerOptions.workerSrc='/vendor/pdfjs/pdf.worker.mjs';
+      // Static CMaps load in the worker, outside the native business fetch adapter.
       const doc=await pdf.getDocument({data:new Uint8Array(downloaded),isEvalSupported:false,useWorkerFetch:true,cMapUrl:new URL('/vendor/pdfjs/cmaps/',window.XTYFLocation?.href||location.href).href,cMapPacked:true}).promise;
       try{
         let text='';for(let p=1;p<=doc.numPages;p++)text+=(await(await doc.getPage(p)).getTextContent()).items.map(i=>i.str).join(' ');
