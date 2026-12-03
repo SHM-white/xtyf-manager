@@ -223,10 +223,14 @@ def page(file="index.html"):
             destination = request.path
             if destination == "/association/" and request.args.get("view") == "commissions":
                 destination += "?view=commissions"
+            elif destination == "/association/profile.html" and request.args.get("view") == "tasks":
+                destination += "?view=tasks"
+            elif destination == "/association/" and "shared-picture" in request.args:
+                destination = request.full_path
             return redirect(url_for("login", portal="association", next=destination))
         source = _versioned_source(file)
         if current_app.config["PWA_ENABLED"]:
-            head = render_template("_pwa_head.html")
+            head = render_template("_pwa_head.html", pwa_tavern=True)
             source = source.replace("</head>", head + "</head>", 1)
         return source
     if file in ASSET_SOURCE_TYPES:

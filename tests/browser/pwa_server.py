@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory(prefix='xtyf-pwa-browser-') as directory:
     from app import app
     from flask import jsonify, send_from_directory
     from modules import invoices
-    from modules.pwa import PUBLIC_FILES, build_config
+    from modules.pwa import PUBLIC_FILES, WORKER_SCRIPTS, build_config
     from werkzeug.serving import make_server
     invoices.start_invoice_worker = lambda: None
     client = app.test_client()
@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory(prefix='xtyf-pwa-browser-') as directory:
             raise RuntimeError((path, response.get_json()))
         return response.get_json()
 
-    for name in (*PUBLIC_FILES, 'pwa/sw.js'):
+    for name in set(PUBLIC_FILES) | set(WORKER_SCRIPTS):
         target = root / 'static' / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(Path(app.static_folder) / name, target)

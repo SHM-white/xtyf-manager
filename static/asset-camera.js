@@ -70,7 +70,8 @@
   function updateCount(detail){
     const receive=detail.task==='receive';
     $('asset-camera-task').textContent=receive?'连续扫码入库':$('asset-scan-title').textContent;
-    $('asset-camera-count').textContent=receive?`已扫 ${detail.count} / 20${detail.waiting?' · 查询中 '+detail.waiting:''}${detail.issues?' · 待处理 '+detail.issues:''}`:detail.count?`已选 ${detail.count} 件`:'等待扫描';
+    $('asset-camera-count').textContent=receive?`已扫 ${detail.count} / 20${detail.waiting?' · 查询中 '+detail.waiting:''}${detail.issues?' · 待处理 '+detail.issues:''}`:
+      detail.count?`已选 ${detail.count} 件${detail.issues?' · 待核对 '+detail.issues:''}`:'等待扫描';
     const confirm=$('asset-camera-confirm');
     confirm.hidden=!detail.canSubmit;
     confirm.dataset.scanAction=receive?'batch-receive':'submit-units';
@@ -152,6 +153,11 @@
         if(result?.status==='stale')return;
         if(result?.status==='duplicate'){
           status('此标签已在清单中。');return;
+        }
+        if(result?.status==='queued'){
+          status('标签已加入清单，联网后可核对。');
+          if(!stream&&scanner.task==='count')scanner.openList();
+          return;
         }
         if(result?.status!=='success'){
           failed=text;$('asset-camera-retry').hidden=false;
