@@ -9,6 +9,7 @@
   const storeName = 'records';
   const stateKey = 'active-account';
   const changeEvent = 'xtyf:pwa-owner-changed';
+  const scans = 'asset-scans';
   let databasePromise;
   let validation;
   const writes = new Set();
@@ -63,15 +64,18 @@
     }
   }
 
-  async function liveOwner() {
+  async function liveAccount() {
     try {
       const response = await fetch('/pwa/device-account', {
         credentials: 'same-origin', cache: 'no-store', redirect: 'error',
         signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(4000) : undefined,
       });
       if (!response.ok) return undefined;
-      const {owner} = await response.json();
-      return owner === null || (typeof owner === 'string' && /^[a-f0-9]{64}$/.test(owner)) ? owner : undefined;
+      const {owner, assets} = await response.json();
+      if (owner === null || (typeof owner === 'string' && /^[a-f0-9]{64}$/.test(owner))) {
+        return {owner, assets: Boolean(owner) && assets === true};
+      }
+      return undefined;
     } catch {
       return undefined;
     }
@@ -95,11 +99,12 @@
     notify();
   }
 
-  function setOwner(expected, owner, revoke = false) {
+  function setAccount(expected, account, revoke = false) {
     return transaction('readwrite', async (store, state) => {
-      if (state.revision !== expected || (state.owner === owner && !revoke)) return false;
-      await result(store.clear());
-      await result(store.put({owner, revision: state.revision + 1}, stateKey));
+      if (state.revision !== expected) return false;
+      if (state.owner !== account.owner || revoke) await result(store.clear());
+      else if (state.assets === account.assets) return false;
+      await result(store.put({...account, revision: state.revision + 1}, stateKey));
       return true;
     });
   }
@@ -109,8 +114,8 @@
     if (!validation) {
       validation = (async () => {
         const state = await transaction('readonly', (_store, current) => current);
-        const confirmed = await liveOwner();
-        if (confirmed !== undefined && await setOwner(state.revision, confirmed)) publishChange();
+        const confirmed = await liveAccount();
+        if (confirmed && await setAccount(state.revision, confirmed)) publishChange();
       })().catch(() => {}).finally(() => { validation = null; });
     }
     return validation;
@@ -130,13 +135,18 @@
     return state.owner === pageOwner ? pageOwner : null;
   }
 
-  async function owner() {
+  async function account() {
     if (page && !identity && !offlineView) return null;
     if (validation) await validation;
-    const active = await transaction('readonly', (_store, state) => permitted(state)).catch(() => null);
-    if (!page && active !== await liveOwner()) return null;
+    const active = await transaction('readonly', (_store, state) => {
+      const owner = permitted(state);
+      return owner ? {owner, assets: state.assets === true} : null;
+    }).catch(() => null);
+    if (!page && active && active.owner !== (await liveAccount())?.owner) return null;
     return active;
   }
+
+  async function owner() { return (await account())?.owner ?? null; }
 
   async function access(mode, action, absent, expectedOwner) {
     if (validation) await validation;
@@ -154,14 +164,37 @@
 
   function requireOwner() { throw new Error('本机草稿的登录账号已变化或不可用'); }
 
+  function rows(store, collection) {
+    return result(store.getAll(IDBKeyRange.bound([collection, ''], [collection, []])));
+  }
+
+  function appendAssetScan(input, takeId, expectedOwner) {
+    const raw = typeof input === 'string' ? input.trim() : '';
+    if (!raw.length || raw.length > 4096 || (takeId !== null && (!Number.isSafeInteger(takeId) || takeId < 1))) {
+      return Promise.resolve('invalid');
+    }
+    return rememberWrite(transaction('readwrite', async (store, state) => {
+      if (!expectedOwner || permitted(state) !== expectedOwner || !state.assets) requireOwner();
+      const list = (await rows(store, scans)).filter(({value}) => (value.takeId ?? null) === takeId);
+      if (list.some(({value}) => value.raw === raw)) return 'duplicate';
+      // Match the online review limits for a package or stocktake batch.
+      if (list.length >= (takeId === null ? 20 : 100)) return 'full';
+      const key = 'scan-' + crypto.randomUUID();
+      const value = {raw, position: Date.now()};
+      if (takeId !== null) value.takeId = takeId;
+      await result(store.put({key, value}, [scans, key]));
+      return 'queued';
+    }));
+  }
+
   globalThis.XTYFPwaLocal = {
+    account,
     owner,
+    appendAssetScan,
     get: (collection, key, expectedOwner) => access('readonly', async store => {
       return (await result(store.get([collection, String(key)])))?.value ?? null;
     }, () => null, expectedOwner),
-    list: (collection, expectedOwner) => access('readonly', store => {
-      return result(store.getAll(IDBKeyRange.bound([collection, ''], [collection, []])));
-    }, () => [], expectedOwner),
+    list: (collection, expectedOwner) => access('readonly', store => rows(store, collection), () => [], expectedOwner),
     put: (collection, key, value, expectedOwner) => rememberWrite(access('readwrite', store => {
       key = String(key);
       return result(store.put({key, value}, [collection, key]));
@@ -185,7 +218,7 @@
       if (!pageOwner) return;
       const state = await transaction('readonly', (_store, current) => current).catch(() => null);
       if (state && (state.owner === pageOwner || state.owner === null) &&
-          await setOwner(state.revision, null, true)) publishChange();
+          await setAccount(state.revision, {owner: null, assets: false}, true)) publishChange();
     },
   };
 })();

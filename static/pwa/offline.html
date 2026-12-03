@@ -5,36 +5,63 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#f5f5f7">
   <meta name="xtyf-pwa-offline" content="1">
-  <title>当前离线 · 巡天御风</title>
-  <style>
-    :root{color-scheme:light dark;font:16px/1.7 system-ui,sans-serif;background:#f5f5f7;color:#1d1d1f}
-    body{margin:0;min-height:100dvh;display:grid;place-items:center}
-    main{box-sizing:border-box;width:min(100% - 32px,640px);margin:16px auto;padding:clamp(18px,5vw,32px);border:1px solid #d2d2d7;border-radius:16px;background:white}
-    h1{font-size:28px;margin:0 0 16px}h2{font-size:21px;margin:0}h3{font-size:18px;margin:0;overflow-wrap:anywhere}p{margin:12px 0}
-    a,button{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;text-decoration:none;font:inherit}
-    a{background:#0068ce;color:white;margin-top:12px}button{border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer}
-    :is(a,button,summary):focus-visible{outline:3px solid #d54443;outline-offset:4px}
-    #pwa-favorites{margin-top:24px}#pwa-favorites-list{display:grid;gap:10px}
-    .offline-favorite{padding:14px;border:1px solid #a0a0a5;border-radius:12px}
-    .offline-favorite p{margin:6px 0}.offline-favorite-detail{white-space:pre-wrap;overflow-wrap:anywhere}
-    .offline-favorite-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px}.offline-favorite-actions a{margin:0}
-    .offline-favorite ul{max-height:320px;margin:8px 0;overflow:auto;padding-inline-start:28px}
-    @media(prefers-color-scheme:dark){:root{background:#0b0b0c;color:#f5f5f7}main{background:#1c1c1e;border-color:#68686d}}
-  </style>
+  <title>离线工作台 · 巡天御风</title>
+  <link rel="stylesheet" href="/static/assets.css?offline=1">
+  <link rel="stylesheet" href="/static/pwa/offline-workspace.css?offline=1">
   <script src="/static/pwa/local-store.js" defer></script>
   <script src="/static/pwa/favorites.js" defer></script>
+  <script src="/static/pwa/offline-workspace.js?offline=1" defer></script>
+  <script src="/static/vendor/asset-tools/zxing.js?offline=1" defer></script>
+  <script src="/static/asset-camera.js?offline=1" defer></script>
 </head>
-<body><main>
-  <h1>当前离线，业务操作需联网</h1>
-  <div id="pwa-offline-explanation">
-    <p>暂时无法连接服务器。你主动保存的委托与盘点记录可在下方查阅。</p>
-    <p>如果提交时断网，请恢复连接后先核对服务器记录，再决定是否重新提交。</p>
-  </div>
-  <a id="pwa-offline-retry" href="">重新连接当前页面</a>
+<body><main class="offline-workspace">
+  <header class="offline-header">
+    <img width="48" height="48" src="/static/pwa/icon-192.png?offline=1" alt="">
+    <div>
+      <h1>离线工作台</h1>
+      <p id="pwa-offline-explanation">当前无法连接服务器。扫码记录、草稿和收藏可在本机继续使用。</p>
+    </div>
+    <a id="pwa-offline-retry" class="btn primary" href="">重新连接</a>
+  </header>
+  <p id="pwa-offline-account" role="status" hidden></p>
+  <section id="pwa-offline-scans" aria-labelledby="pwa-offline-scans-title" hidden>
+    <h2 id="pwa-offline-scans-title">扫码清单</h2>
+    <div class="offline-actions">
+      <label for="pwa-scan-target">保存到</label>
+      <select id="pwa-scan-target"><option value="">待入库清单</option></select>
+      <button class="btn primary" id="pwa-scan-start" type="button">开始扫码</button>
+      <a class="btn" id="pwa-scan-resume" href="/assets?scan=receive">联网后核对入库</a>
+    </div>
+    <p id="pwa-scan-summary" role="status"></p>
+    <ol id="pwa-scan-labels" class="offline-scan-list"></ol>
+  </section>
+  <section id="pwa-offline-drafts" aria-labelledby="pwa-offline-drafts-title" hidden>
+    <h2 id="pwa-offline-drafts-title">待提交的草稿</h2>
+    <div id="pwa-offline-draft-list" class="offline-card-list"></div>
+  </section>
   <section id="pwa-favorites" aria-labelledby="pwa-favorites-title" hidden>
     <h2 id="pwa-favorites-title">离线收藏</h2>
     <p id="pwa-favorites-status" role="status"></p>
-    <div id="pwa-favorites-list"></div>
+    <div id="pwa-favorites-list" class="offline-card-list"></div>
   </section>
-</main></body>
+</main>
+<dialog id="asset-scan-dialog" class="asset-dialog" aria-labelledby="asset-scan-title">
+  <header class="offline-actions">
+    <h2 id="asset-scan-title">离线扫码</h2>
+    <button id="pwa-scan-close" type="button" class="btn">返回清单</button>
+  </header>
+  <div class="asset-dialog-scroll">
+    <div class="asset-scan-inputs" aria-label="扫码方式" role="group">
+      <button type="button" class="btn" data-scan-input="camera">摄像头</button>
+      <button type="button" class="btn" data-scan-input="gun">扫码枪 / 输入</button>
+      <button type="button" class="btn" id="asset-scan-photo">选照片</button>
+    </div>
+    <div id="asset-scan-camera" hidden></div>
+    <form id="asset-scan-form">
+      <label>标签内容<input id="asset-scan-raw" maxlength="4096" autocomplete="off" required></label>
+      <button class="btn primary" type="submit">加入清单</button>
+    </form>
+    <p id="pwa-scan-result" role="status"></p>
+  </div>
+</dialog></body>
 </html>

@@ -165,7 +165,7 @@ function mountHall(page, signal) {
     delivery.inert = sendDelivery.disabled = false;
     deliveryDraft = delivery.hidden ? null : window.XTYFDrafts?.bind(delivery, {
       collection: 'tavern-delivery', key: String(quest.id), fields: ['note'], fileField: 'picture',
-      maxFiles: 1, maxBytes: pictureLimit, accepts: acceptsPicture,
+      maxFiles: 1, maxBytes: pictureLimit, accepts: acceptsPicture, title: quest.name,
     });
     contract.classList.remove('folding','sealed','departing');
     contract.querySelector('.signature').hidden = true;
@@ -580,10 +580,11 @@ function mountHall(page, signal) {
         }
       }
       const url = new URL(location.href);
-      if (integratedGuild && url.searchParams.get('view') === 'commissions') {
+      const view = url.searchParams.get('view');
+      if (integratedGuild && (view === 'commissions' || view === 'deliveries')) {
         url.searchParams.delete('view');
         history.replaceState(history.state, '', url);
-        await openBoard(false);
+        await openBoard(view === 'deliveries');
       }
     }
   }

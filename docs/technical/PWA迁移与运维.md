@@ -10,11 +10,11 @@
 
 Cache Storage 由公共资源许可表控制。
 
-- `/static/pwa/offline.html`、`/static/pwa/local-store.js` 和 `/static/pwa/favorites.js` 提供离线页和收藏界面。页面和脚本本身都是公共文件。
+- `/static/pwa/offline.html`、`/static/pwa/local-store.js`、`/static/pwa/favorites.js`、离线工作台的脚本和样式，以及工作台使用的公共扫码样式、相机脚本、解码 Worker 和 ZXing 脚本。
 - `/static/pwa/icon-192.png`、`icon-512.png`、`maskable-512.png`、`apple-touch-icon.png`。
 - `/static/pwa.js`、`/static/pwa.css`：安装引导及断网提示。
 
-缓存键必须携带当前版本的唯一 `?v=…` 查询串。直达离线页和加载它的两个脚本时，Worker 也接受三条精确的无查询路径，并读取同一组校验过的缓存键。业务页面、API、附件和扫描/PDF 库通过网络获取。
+缓存键携带当前版本的 `?v=…` 查询串。直达离线收藏页和加载本机存储、收藏脚本时可使用精确的无查询路径。离线工作台其余依赖使用精确的 `?offline=1` 查询串，并按请求的资源类型读取经过校验的版本缓存。业务页面、API、附件和 PDF 继续通过网络获取。
 
 酒馆自带的背景、图案、字体和声音用各文件的 SHA-256 作为 URL 版本。匹配当前内容的版本 URL 可在浏览器 HTTP 缓存中保留一年，重新发布同样的文件不会换版本。旧版无版本 URL 或已失配的版本仍可访问，会按 ETag 复验。柜台奖赏图使用私有、每次复验的 HTTP 缓存。浏览器校验图片前，服务器会先核对登录状态和奖赏可见性。替换图片更新图片版本，调库存或价格沿用已有图片。奖赏图片及酒馆美术资源均不进入 Service Worker 的 Cache Storage。
 
@@ -22,7 +22,7 @@ Cache Storage 由公共资源许可表控制。
 
 缓存上限为每项 512 KiB、总计 2 MiB。缓存名 `xtyf-pwa-public-<内容哈希>` 随公共资源或 Worker 源码变更。安装阶段校验整组资源再写入缓存。运行时读取已有缓存，激活时清理同一前缀的旧缓存。显式点击「立即更新」时，等待中的 Worker 接收同源窗口的激活请求。
 
-列入许可表的页面断网时会打开离线页。动态 HTML、API、附件和 PDF 仍按业务接口的 HTTP 响应处理。
+列入许可表的页面断网时会打开离线工作台。工作台从本机 IndexedDB 读取用户主动保存的收藏、表单草稿和扫码清单。扫码仅暂存原始标签，联网重新匹配后由用户核对并提交。动态 HTML、API、附件和 PDF 仍按业务接口的 HTTP 响应处理。
 
 扫码清单、交付及进度草稿、用户主动保存的收藏使用本站的 IndexedDB。`/pwa/device-account` 用 `no-store` 返回当前有效会话的匿名标识，切换账号或退出后清理该库的前一账号记录。模式切换、关窗口和显式应用更新保留当前账号数据。照片分享由 Worker 接收发往 `/pwa/share` 的系统请求，照片先存入同一设备，用户选中待交付委托后再移入草稿。
 

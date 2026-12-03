@@ -23,6 +23,12 @@ PUBLIC_FILES = {
     'pwa.css': 'text/css',
     'pwa/local-store.js': 'text/javascript',
     'pwa/favorites.js': 'text/javascript',
+    'pwa/offline-workspace.js': 'text/javascript',
+    'pwa/offline-workspace.css': 'text/css',
+    'assets.css': 'text/css',
+    'asset-camera.js': 'text/javascript',
+    'asset-zxing-worker.js': 'text/javascript',
+    'vendor/asset-tools/zxing.js': 'text/javascript',
 }
 WORKER_SCRIPTS = ('pwa/local-store.js', 'pwa/share-worker.js', 'pwa/sw.js')
 MAX_FILE_BYTES = 512 * 1024
@@ -80,26 +86,33 @@ def init_pwa(app):
     })
 
 
-def local_owner():
+def local_account():
     user = current_user()
-    if user and not user['must_change_password']:
+    assets = bool(user and not user['must_change_password'])
+    if assets:
         identity = f"member:{user['id']}:{user['session_version']}"
     elif token := session.get('guild_token'):
         from modules.association.manager_bridge import has_valid_local_session
         if not has_valid_local_session():
-            return None
+            return {'owner': None, 'assets': False}
         identity = f'guild-session:{token}'
     else:
-        return None
+        return {'owner': None, 'assets': False}
     secret = current_app.secret_key
     if isinstance(secret, str):
         secret = secret.encode()
-    return hmac.digest(secret, ('pwa-local:' + identity).encode(), 'sha256').hex()
+    owner = hmac.digest(secret, ('pwa-local:' + identity).encode(), 'sha256').hex()
+    return {'owner': owner, 'assets': assets}
+
+
+def local_owner():
+    return local_account()['owner']
 
 
 @bp.get('/pwa/device-account')
 def device_account():
-    return jsonify(owner=local_owner() if current_app.config['PWA_ENABLED'] else None)
+    account = local_account() if current_app.config['PWA_ENABLED'] else {'owner': None, 'assets': False}
+    return jsonify(account)
 
 
 @bp.post('/pwa/share')

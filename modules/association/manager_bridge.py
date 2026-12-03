@@ -221,9 +221,10 @@ def page(file="index.html"):
                 return redirect(url_for("guild_hub.index"))
         elif not has_valid_local_session():
             destination = request.path
-            if destination == "/association/" and request.args.get("view") == "commissions":
-                destination += "?view=commissions"
-            elif destination == "/association/profile.html" and request.args.get("view") == "tasks":
+            view = request.args.get("view")
+            if destination == "/association/" and view in ("commissions", "deliveries"):
+                destination += "?view=" + view
+            elif destination == "/association/profile.html" and view == "tasks":
                 destination += "?view=tasks"
             elif destination == "/association/" and "shared-picture" in request.args:
                 destination = request.full_path

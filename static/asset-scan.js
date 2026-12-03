@@ -912,9 +912,12 @@
   }
   window.AssetScan={open,resolve,retry,cancel,selectInput,showDetails,openList,dialog,
     get resolved(){return resolved;},get task(){return task;},get hasUnsavedScans(){return unsavedScans.size>0;}};
-  let scanShortcut=!!window.location?.search&&new URLSearchParams(window.location.search).get('scan')==='1';
+  let scanShortcut=window.location?.search?new URLSearchParams(window.location.search).get('scan'):null;
   document.addEventListener('assets-loaded',()=>{
-    if(scanShortcut){scanShortcut=false;if(!dialog.open)open();}
+    if(scanShortcut==='1'||scanShortcut==='receive'){
+      const mode=scanShortcut==='receive'?'receive':'general';scanShortcut=null;
+      if(!dialog.open)open(mode);
+    }
     afterStoredScans(resumeDraftQueries);
   });
   window.addEventListener('offline',()=>{

@@ -50,7 +50,7 @@
       `<details><summary>查看盘点实物明细 · ${take.units.length} 件</summary>${take.units.length?take.units.map(u=>`<div class="asset-directory-row"><div><strong>U:${u.unit_id}${u.snapshot.serial?' · SN '+esc(u.snapshot.serial):''}</strong><p class="asset-unit-meta">${esc(u.snapshot.location||'未填写存放位置')}</p></div><span>${u.seen_at?'已核对':'待核实'}</span></div>`).join(''):'<p class="asset-muted">所选范围内没有在册设备。</p>'}</details>`+
       (take.take.status==='open'?`<div class="asset-actions asset-section">${btn('take-close','核对差异并完成盘点')}${btn('take-cancel','取消本次盘点')}</div><p class="asset-muted">完成或取消均会解冻。待核实设备不会自动记为遗失。</p>`:'');
     window.XTYFPwaFavorites?.bindSave($('asset-save-stocktake'),$('asset-stocktake-saved'),{
-      kind:'stocktake',id,title,scope:take.take.scope,
+      kind:'stocktake',id,title,scope:take.take.scope,open:take.take.status==='open',
       units:take.units.map(unit=>({id:unit.unit_id,seen:Boolean(unit.seen_at)})),
     });
   }
@@ -105,7 +105,15 @@
   $('asset-lifecycle-close').onclick=()=>dialog.close();
   dialog.addEventListener('click',e=>{const b=e.target.closest('[data-life]');if(b)act(b.dataset.life,Number(b.dataset.id)).catch(e=>$('asset-lifecycle-status').textContent=e.message);});
   dialog.addEventListener('asset-dialog-resumed',refresh);
-  const syncCatalog=()=>{$('asset-objects').hidden=!core.catalog.can_manage;$('asset-takes').hidden=!core.catalog.can_manage;if(dialog.open)refresh();};
+  let requestedTake=window.location?.search?Number(new URLSearchParams(window.location.search).get('stocktake')):0;
+  const syncCatalog=()=>{
+    const {can_manage:canManage}=core.catalog;
+    $('asset-objects').hidden=!canManage;$('asset-takes').hidden=!canManage;
+    if(canManage&&Number.isSafeInteger(requestedTake)&&requestedTake>0){
+      const id=requestedTake;requestedTake=0;
+      void openCount(id).catch(e=>status(e.message));
+    }else if(dialog.open)refresh();
+  };
   document.addEventListener('assets-loaded',syncCatalog);
   if(core.catalog)syncCatalog();
   window.AssetLifecycle={openCount};

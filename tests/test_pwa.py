@@ -101,7 +101,8 @@ class TestPWA(unittest.TestCase):
         self.assertEqual(response.headers['Location'], '/association/?shared-picture=unavailable')
         self.assertEqual(response.headers['Cache-Control'], 'no-store')
         self.assertNotIn('Set-Cookie', response.headers)
-        for path in ('/assets?scan=1', '/association/profile.html?view=tasks',
+        for path in ('/assets?scan=1', '/assets?scan=receive', '/assets?stocktake=5',
+                     '/association/profile.html?view=tasks', '/association/?view=deliveries',
                      '/association/?shared-picture=unavailable'):
             self.assertEqual(app_module.task_login_destination(path), path)
         self.assertEqual(app_module.task_login_destination('/assets?scan=1&next=https://example.test'), '/')
@@ -109,12 +110,13 @@ class TestPWA(unittest.TestCase):
 
     def test_device_account_metadata_tracks_the_live_session(self):
         client = app_module.app.test_client()
-        self.assertIsNone(client.get('/pwa/device-account').get_json()['owner'])
+        self.assertEqual(client.get('/pwa/device-account').get_json(), {'owner': None, 'assets': False})
         response = client.post('/login', json={'username': 'admin', 'password': 'ci-test-password-only'})
         self.assertEqual(response.status_code, 200)
         response = client.get('/pwa/device-account')
         owner = response.get_json()['owner']
         self.assertRegex(owner, '^[a-f0-9]{64}$')
+        self.assertTrue(response.get_json()['assets'])
         self.assertEqual(response.headers['Cache-Control'], 'no-store')
         for path in ('/tasks', '/association/', '/association/profile.html'):
             shell = client.get(path)
@@ -129,7 +131,9 @@ class TestPWA(unittest.TestCase):
         config, _ = build_config(ROOT)
         self.assertLessEqual(sum(item['size'] for item in config['resources'].values()), MAX_CACHE_BYTES)
         self.assertEqual(set(config['resources']), {'/static/' + name for name in PUBLIC_FILES})
-        self.assertNotIn('/static/asset-camera.js', config['resources'])
+        self.assertIn('/static/asset-camera.js', config['resources'])
+        self.assertIn('/static/vendor/asset-tools/zxing.js', config['resources'])
+        self.assertNotIn('/static/assets.js', config['resources'])
         with tempfile.TemporaryDirectory() as directory:
             temporary = Path(directory)
             for name in set(PUBLIC_FILES) | set(WORKER_SCRIPTS):

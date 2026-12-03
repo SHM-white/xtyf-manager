@@ -2,10 +2,12 @@
 (() => {
   'use strict';
   const $=id=>document.getElementById(id),host=$('asset-scan-camera'),scanner=window.AssetScan;
+  if(!host||!scanner)return;
   const phone=matchMedia('(max-width: 680px), (pointer: coarse)');
   let reader=null,stream=null,generation=0,last='',failed='',sound=true,audio=null,flashTimer=null,decodeTimer=null;
   let nativeDetector=null,decodeWorker=null,workerBusy=false,workerWatchdog=null,nativeMisses=0;
   const cameraScriptURL=document.currentScript?.src||'';
+  const offlineCamera=!!cameraScriptURL&&new URL(cameraScriptURL).search==='?offline=1';
   let scanSerial=0,hadLiveCamera=false,paused=false,reading=false;
   const recentLabels=new Map();
   // The camera only decodes; AssetScan owns asynchronous lookups and queue deduplication.
@@ -248,6 +250,7 @@
     if(typeof Worker==='function'){
       try{
         const workerURL=new URL('asset-zxing-worker.js',cameraScriptURL||new URL('/static/asset-camera.js',location.href).href);
+        if(offlineCamera)workerURL.search='?offline=1';
         const worker=new Worker(workerURL.href);
         decodeWorker=worker;
         worker.onmessage=event=>{

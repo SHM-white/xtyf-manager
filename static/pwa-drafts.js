@@ -9,7 +9,7 @@
     return operation;
   }
 
-  function bind(form, {collection, key, fields, fileField, maxFiles, maxBytes, accepts, version, onRestore}) {
+  function bind(form, {collection, key, fields, fileField, maxFiles, maxBytes, accepts, version, title, onRestore}) {
     const store = window.XTYFPwaLocal;
     const controls = form.querySelector('[data-pwa-draft-controls]');
     if (!store || !controls) return null;
@@ -57,7 +57,7 @@
       part.durable = false;
       form.removeAttribute('data-pwa-draft');
       const revision = `${Date.now()}-${crypto.randomUUID?.() || Math.random().toString(36).slice(2)}`;
-      const operation = track(store.put(collection, part.key, {revision, version, ...value}).then(saved => {
+      const operation = track(store.put(collection, part.key, {revision, version, title, ...value}).then(saved => {
         if (saved === false) throw new Error('Draft storage is unavailable');
         part.savedRevision = revision;
         if (part.operation === operation) {

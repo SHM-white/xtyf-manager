@@ -36,7 +36,7 @@ function bindTaskProgress(task, generation, navigation = {}) {
   number.addEventListener("input", syncSlider);
   const draft = window.XTYFDrafts?.bind(form, {
     collection: "task-progress", key: String(task.id), fields: ["progress", "note"], fileField: "files",
-    maxFiles: 5, maxBytes: 10 * 1024 * 1024, version: Number(task.version), onRestore: syncSlider,
+    maxFiles: 5, maxBytes: 10 * 1024 * 1024, version: Number(task.version), title: task.title, onRestore: syncSlider,
   });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();

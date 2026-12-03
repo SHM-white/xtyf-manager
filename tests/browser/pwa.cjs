@@ -118,9 +118,24 @@ async function cacheSnapshot(target) {
   assert.match(noWorkerShare.headers().location,/shared-picture=unavailable$/);
   passed.push('browser multipart navigation adds a shared picture to the selected local quest draft without submitting it');
 
-  phase='persistent login and shared account theme';
+  phase='persistent profile restarts offline with its drafts';
   const cookies=await context.cookies();assert.ok(cookies.some(c=>c.name==='session'&&c.httpOnly&&c.expires>Date.now()/1000+86400));
-  await context.close();context=await open();page=context.pages()[0]||await context.newPage();await page.goto(base+'/tasks');await controlled(page);
+  await context.close();
+  context=await open();
+  page=context.pages()[0]||await context.newPage();
+  page.on('pageerror',e=>errors.push(e.message));
+  await context.setOffline(true);
+  try {
+   await page.goto(base+'/');
+   await page.getByRole('heading',{name:'离线工作台',exact:true}).waitFor();
+   await page.locator('#pwa-offline-draft-list').getByText('PWA 合成交付草稿',{exact:true}).waitFor();
+  } finally {
+   await context.setOffline(false);
+  }
+  passed.push('closing the browser and reopening its profile offline restores the workbench and a saved delivery draft');
+
+  phase='persistent login and shared account theme';
+  await page.goto(base+'/tasks');await controlled(page);
   assert.equal(new URL(page.url()).pathname,'/tasks');
   browser=await chromium.launch(launch);other=await browser.newContext();const second=await other.newPage();await login(second,base);
   await page.goto(base+'/account');assert.equal((await api(page,'/api/account/preferences',{theme:'dark'})).ok,true);
@@ -255,21 +270,27 @@ async function cacheSnapshot(target) {
   await page.goto(base+'/tasks');
   const before=await cacheSnapshot(page);const owned=Object.keys(before).filter(name=>name.startsWith('xtyf-pwa-public-'));
   assert.equal(owned.length,1);assert.ok(before[owned[0]].length>=2);
+  const scannerFiles = new Set(['/static/assets.css','/static/asset-camera.js','/static/asset-zxing-worker.js',
+   '/static/vendor/asset-tools/zxing.js']);
   for(const rows of Object.values(before))for(const row of rows){
-   assert.match(new URL(row.url).pathname,/^\/static\/(pwa\/|pwa\.(js|css)$)/);
+   const cachedPath = new URL(row.url).pathname;
+   assert.ok(/^\/static\/(pwa\/|pwa\.(js|css)$)/.test(cachedPath)||scannerFiles.has(cachedPath),cachedPath);
    assert.ok(row.size<=512*1024);
   }
   await context.setOffline(true);
   const apiOffline=await page.evaluate(async()=>{try{await fetch('/api/data');return false;}catch(_){return true;}});assert.equal(apiOffline,true);
-  await page.goto(base+'/tasks');assert.match(await page.locator('h1').textContent(),/当前离线/);
+  await page.goto(base+'/tasks');assert.match(await page.locator('h1').textContent(),/离线工作台/);
   assert.equal(await page.locator('.task,[data-task-id]').count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.textContent.includes('PWA-PRIVATE-TASK-SENTINEL')),false);
   await page.screenshot({path:path.join(output,'offline.png'),fullPage:true});
-  await context.setOffline(false);await page.locator('a').click();await page.locator('.workspace-sidebar').waitFor();
+  await context.setOffline(false);await page.locator('#pwa-offline-retry').click();await page.locator('.workspace-sidebar').waitFor();
   await require('./pwa_asset_scan_checks.cjs')({page,context,base,api,unit:fixture.units[0]});
   passed.push('offline intake and stocktake scans survive a reload and are matched before submission');
   await require('./pwa_favorites_checks.cjs')({page,context,base,api,unit:fixture.units[0]});
   passed.push('selected quest and inventory snapshots can be opened and removed offline');
+  phase='cold offline start opens a usable workbench';
+  await require('./pwa_offline_workspace_checks.cjs')({page,context,base,api,unit:fixture.units[0],taskId:fixture.task_id});
+  passed.push('a fresh offline window opens drafts and scans a real QR image; saved labels return to live review');
   await page.evaluate(async()=>{for(const name of await caches.keys())await caches.delete(name);});
   await page.reload();assert.equal(new URL(page.url()).pathname,'/tasks');
   passed.push('only bounded public resources cached; offline APIs fail; navigation gets data-free notice; online retry and cache deletion preserve session');
