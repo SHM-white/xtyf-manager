@@ -98,8 +98,7 @@ async function cacheSnapshot(target) {
   phase='tavern install hint respects layout, board mode and installation';
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.setViewportSize({width:1280,height:900});
-  await page.goto(base+'/association/');
-  await page.locator('#take').click();
+  await page.goto(base+'/association/?view=commissions');
   const hint = page.locator('[data-guild-install]'), boardFrame = page.locator('.board-frame');
   await hint.waitFor({state:'visible'});
   let hintBox = await hint.boundingBox(), boardBox = await boardFrame.boundingBox();

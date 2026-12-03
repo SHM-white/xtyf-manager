@@ -9,7 +9,6 @@ from contextlib import closing
 from pathlib import Path
 
 from flask import Blueprint, abort, current_app, jsonify, redirect, request, send_from_directory, session, url_for
-
 from flask.templating import render_template
 
 from common import DB_PATH, current_user, get_db
@@ -173,7 +172,10 @@ def page(file="index.html"):
             if file == "admin.html":
                 return redirect(url_for("guild_hub.index"))
         elif not has_valid_local_session():
-            return redirect(url_for("login", portal="association", next=request.path))
+            destination = request.path
+            if destination == "/association/" and request.args.get("view") == "commissions":
+                destination += "?view=commissions"
+            return redirect(url_for("login", portal="association", next=destination))
         if current_app.config["PWA_ENABLED"]:
             source = (server.ROOT / file).read_text(encoding="utf-8")
             head = render_template("_pwa_head.html")

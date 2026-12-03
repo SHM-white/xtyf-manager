@@ -1,8 +1,11 @@
 """Install metadata, privacy headers, deployment contents and content revisions."""
 import io
 from contextlib import closing
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 import json
+import os
+import time
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,6 +15,7 @@ import unittest
 from unittest.mock import patch
 
 from PIL import Image
+from requests import Response
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from test_tasks import app_module
@@ -144,6 +148,35 @@ class TestPWA(unittest.TestCase):
         self.assertIn(app.extensions['pwa']['version'], worker)
         self.assertIsInstance(json.loads(worker.split('const CONFIG = ', 1)[1].split(';\n', 1)[0]), dict)
 
+    def test_push_transport_signs_and_encrypts_with_a_real_vapid_key(self):
+        app = app_module.app
+        key = ec.generate_private_key(ec.SECP256R1())
+        receiver_key = web_push._b64(ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
+            serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint,
+        ))
+        with tempfile.TemporaryDirectory() as directory:
+            key_file = Path(directory) / 'private.pem'
+            key_file.write_bytes(key.private_bytes(
+                serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption(),
+            ))
+            with patch.dict(os.environ, PROGRESS_PUSH_VAPID_KEY_FILE=str(key_file),
+                            PROGRESS_PUSH_VAPID_SUBJECT='mailto:push@example.org'), patch.dict(app.config):
+                web_push.load_config(app)
+                settings = app.config['GUILD_PUSH']
+        job = {'endpoint': 'https://fcm.googleapis.com/fcm/send/fixture', 'kind': 'test',
+               'p256dh': receiver_key, 'auth': web_push._b64(bytes(16)), 'expires_at': int(time.time()) + 120}
+        response = Response()
+        response.status_code = 201
+        with patch('requests.Session.post', autospec=True, return_value=response) as sending:
+            self.assertEqual(web_push._send(job, settings), 201)
+        sender, endpoint = sending.call_args.args
+        self.assertEqual(endpoint, job['endpoint'])
+        self.assertEqual(sender.max_redirects, 0)
+        headers = {name.lower(): value for name, value in sending.call_args.kwargs['headers'].items()}
+        self.assertTrue(headers.get('authorization'))
+        self.assertEqual(headers['content-encoding'], 'aes128gcm')
+        self.assertNotIn(b'{"kind"', sending.call_args.kwargs['data'])
+
     def test_guild_push_lifecycle_and_review_isolation(self):
         app = app_module.app
         admin = app.test_client()
@@ -152,7 +185,13 @@ class TestPWA(unittest.TestCase):
         user = 'pwa_' + uuid4().hex[:16]
         with app.app_context(), closing(manager_bridge.connect()) as db, db:
             manager_bridge.server.new_user(db, user, 'guild-pwa-test-password', 'member')
-        device.post('/login', json={'username': user, 'password': 'guild-pwa-test-password'})
+        notification_path = '/association/?view=commissions'
+        unauthorized = device.get(notification_path)
+        self.assertEqual(unauthorized.status_code, 302)
+        self.assertEqual(parse_qs(urlsplit(unauthorized.headers['Location']).query)['next'], [notification_path])
+        login = device.post('/login', json={'username': user, 'password': 'guild-pwa-test-password',
+                                           'next': notification_path, 'portal': 'association'})
+        self.assertEqual(login.json['redirect'], notification_path)
         url = '/association/api/push'
         self.assertEqual(app.test_client().get(url).status_code, 401)
         self.assertIsNone(device.get(url).json['public_key'])

@@ -276,7 +276,7 @@ function mountHall(page, signal) {
     if (!offline) {
       try {
         const result = await guildRequest('quests');
-        if (!signedIn) return;
+        if (!signedIn || signal.aborted) return;
         currentRole = result.role;
         quests = result.quests;
         progress = Object.fromEntries(quests.map(q => [q.id, q.status]));
@@ -465,17 +465,7 @@ function mountHall(page, signal) {
       showPage(true);
     });
   }
-  function openFromNotification() {
-    if (!integratedGuild || !signedIn || !page.isConnected || location.hash !== '#commissions') return;
-    if (contract.open || board.inert) return;
-    history.replaceState(history.state, '', location.pathname + location.search);
-    openBoard(false);
-  }
-
-  window.addEventListener('hashchange', () => {
-    showPage();
-    openFromNotification();
-  }, {signal});
+  window.addEventListener('hashchange', () => showPage(), {signal});
   speech.textContent = allDone() ? finished : greeting;
   async function initializeHall() {
     if (!offline) {
@@ -494,7 +484,10 @@ function mountHall(page, signal) {
     else showPage();
     if (page.isConnected && signedIn) {
       startGuildMusic();
-      openFromNotification();
+      if (integratedGuild && new URLSearchParams(location.search).get('view') === 'commissions') {
+        history.replaceState(history.state, '', location.pathname + location.hash);
+        openBoard(false);
+      }
     }
   }
   initializeHall();
@@ -534,6 +527,10 @@ function mountGuildPush(panel, pwa, signal) {
       return;
     }
     const registration = await pwa.registration;
+    if (registration?.waiting) {
+      message.textContent = '酒馆有新版待启用，请保存工作并关闭本站所有窗口，再重新打开。';
+      return;
+    }
     if (!registration?.active) {
       message.textContent = '通知服务正在准备，请稍后重新打开设置。';
       return;

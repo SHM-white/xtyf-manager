@@ -120,7 +120,7 @@ self.addEventListener('fetch', event => {
 });
 
 const NOTIFICATIONS = new Map([
-  ['quest', ['酒馆有新委托', '打开酒馆查看可接取的任务。', '/association/#commissions']],
+  ['quest', ['酒馆有新委托', '打开酒馆查看可接取的任务。', '/association/?view=commissions']],
   ['review', ['交付审核有新进展', '打开冒险家名册查看结果。', '/association/profile.html']],
   ['test', ['酒馆通知测试', '这台设备可以收到酒馆通知。', '/association/']],
 ]);

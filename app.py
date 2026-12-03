@@ -437,6 +437,8 @@ def task_login_destination(candidate):
         return '/'
     if candidate == '/guild':
         return '/guild'
+    if candidate == '/association/?view=commissions':
+        return candidate
     if candidate in ('/association', '/association/', '/association/index.html',
                      '/association/profile.html', '/association/rewards.html'):
         return '/association/' if candidate in ('/association', '/association/index.html') else candidate
@@ -537,7 +539,8 @@ def authenticate_login(data, *, allow_association=False):
                 db.commit()
                 if result.get("banned"):
                     return jsonify(**result), 403
-                return jsonify(**result, redirect="/association/")
+                target = destination if destination.startswith("/association/") else "/association/"
+                return jsonify(**result, redirect=target)
     locked = _failed_login(db, keys, now)
     if locked:
         return _retry_login(locked)

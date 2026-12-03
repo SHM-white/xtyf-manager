@@ -145,5 +145,6 @@ test('guild notifications render fixed text and only open approved sites', async
   close(){closed=true;}, data:{kind:'review', url:payload.url},
  }});
  assert.equal(closed,true);
- assert.deepEqual(f.opened,[origin+'/association/profile.html']);
+ await f.dispatch('notificationclick',undefined,{notification:{close(){},data:{kind:'quest'}}});
+ assert.deepEqual(f.opened,[origin+'/association/profile.html',origin+'/association/?view=commissions']);
 });
