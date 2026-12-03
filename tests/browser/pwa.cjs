@@ -95,7 +95,7 @@ async function cacheSnapshot(target) {
   await page.screenshot({path:path.join(output,'account-mobile.png'),fullPage:true});
   passed.push('persistent-profile close/reopen preserves session; independent login refresh receives account theme; mobile account UI');
 
-  phase='tavern install hint respects layout, board mode and installation';
+  phase='tavern install hint leads to installation and notifications in the profile';
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.setViewportSize({width:1280,height:900});
   await page.goto(base+'/association/?view=commissions');
@@ -106,8 +106,7 @@ async function cacheSnapshot(target) {
   await page.setViewportSize({width:375,height:812});
   hintBox = await hint.boundingBox(); boardBox = await boardFrame.boundingBox();
   assert.ok(hintBox.y + hintBox.height <= boardBox.y);
-  await page.locator('summary').filter({hasText:'酒馆通知'}).click();
-  await page.locator('[data-push-status]').filter({hasText:'酒馆暂未启用消息推送'}).waitFor();
+  assert.equal(await page.locator('#board [data-install-action], #board [data-guild-push]').count(),0);
   await page.locator('#lower').click();
   await page.locator('#turn-in').click();
   await page.locator('#board[open]').waitFor();
@@ -115,9 +114,33 @@ async function cacheSnapshot(target) {
   await page.locator('#lower').click();
   await page.locator('#take').click();
   await hint.waitFor({state:'visible'});
+  await page.evaluate(()=>{
+   window.guildInstallPromptCalls=0;
+   const event=new Event('beforeinstallprompt',{cancelable:true});
+   event.prompt=async()=>{window.guildInstallPromptCalls++;};
+   event.userChoice=Promise.resolve({outcome:'dismissed'});
+   window.dispatchEvent(event);
+  });
+  await hint.getByRole('link',{name:'前往冒险家名册'}).click();
+  await page.waitForURL(base+'/association/profile.html#app-settings');
+  const appSettings=page.locator('#app-settings');
+  await appSettings.waitFor({state:'visible'});
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'app-settings-title');
+  assert.equal(await page.evaluate(()=>window.guildInstallPromptCalls),0);
+  await appSettings.getByRole('button',{name:'安装酒馆'}).click();
+  await appSettings.locator('[data-install-status]').filter({hasText:'已取消安装'}).waitFor();
+  assert.equal(await page.evaluate(()=>window.guildInstallPromptCalls),1);
+  await appSettings.locator('summary').filter({hasText:'酒馆通知'}).click();
+  await appSettings.locator('[data-push-status]').filter({hasText:'酒馆暂未启用消息推送'}).waitFor();
   await page.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
-  await hint.waitFor({state:'hidden'});
-  passed.push('guild install prompt sits beside or above the task list and hides after installation');
+  await appSettings.locator('[data-install-status]').filter({hasText:'酒馆应用已安装'}).waitFor();
+  assert.equal(await appSettings.locator('[data-install-action]').isVisible(),false);
+  assert.equal(await appSettings.locator('[data-guild-push]').isVisible(),true);
+  await page.locator('.return-sign').click();
+  await page.locator('#take').click();
+  await page.locator('#board[open]').waitFor();
+  assert.equal(await hint.isVisible(),false);
+  passed.push('guild layout and hint link lead to profile installation and per-device notifications');
   await page.emulateMedia({reducedMotion:null});
   await page.setViewportSize({width:375,height:812});
 

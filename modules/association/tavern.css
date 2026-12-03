@@ -408,18 +408,9 @@ button:active { transform: translateY(1px); }
 }
 .board-install { padding: 10px 12px; font-size: 15px; line-height: 1.45; }
 .board-install strong { color: #f3cb85; }
-.board-install p, .board-push p { margin: 4px 0 8px; }
-.board-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.board-footer {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 8px;
-  flex: none;
-  padding-top: 8px;
-}
-.board-push { min-width: 0; max-height: 25svh; overflow-y: auto; font-size: 14px; }
-.board-push summary { color: #edcea1; cursor: pointer; padding: 5px 0; }
+.board-install p { margin: 4px 0 8px; }
+.board-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.board-actions a { color: #f3cb85; }
 @media (min-width: 681px) and (min-height: 521px), (min-width: 681px) and (hover: hover) {
   #board:has(.board-install:not([hidden])) {
     width: calc(min(53vw, 660px) + min(26vw, 220px) + 12px);
@@ -464,7 +455,7 @@ button:active { transform: translateY(1px); }
 .quest p { font-size: 15px; color: #f0debe; }
 .reward { display: block; margin-top: 5px; font-size: 14px; color: #f3cb85; }
 .board-frame button, .board-install button { flex: none; background: #342116; color: #ffebc7; border: 3px double #bf9b63; padding: 5px 12px; }
-.board-frame #lower { margin-left: auto; padding-inline: 18px; color: #edcea1; }
+.board-frame #lower { align-self: flex-end; margin-top: 8px; padding-inline: 18px; color: #edcea1; }
 .empty { padding: 16px 0 8px; }
 .empty button { margin-top: 10px; }
 @media (max-width: 680px) {
@@ -591,6 +582,13 @@ a { color: var(--cream); text-underline-offset: .2em; }
 #settings summary { cursor: pointer; }
 #history p { padding: 10px 0; border-bottom: 1px solid #745937; overflow-wrap: anywhere; }
 .profile-page .member-card { background: linear-gradient(110deg,#26170e91,#25180ca6), url("assets/oak-plank.webp") center / cover; }
+.profile-app-settings { scroll-margin-top: 72px; }
+.profile-app-install, .profile-app-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.profile-app-install .profile-hint { flex: 1 1 240px; }
+.profile-push { border-top: 1px solid #856744; margin-top: 12px; padding-top: 12px; }
+.profile-push summary { color: #edcea1; cursor: pointer; }
+.profile-push p { margin-top: 8px; }
+.profile-app-actions:has(button:not([hidden])) { margin-top: 6px; }
 .member-heading, .purse { display: flex; align-items: center; gap: 12px; justify-content: space-between; flex-wrap: wrap; }
 .member-heading h2 { overflow-wrap: anywhere; font-size: 30px; }
 .member-actions { display: flex; gap: 8px; flex-wrap: wrap; }

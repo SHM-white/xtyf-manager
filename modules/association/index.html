@@ -129,10 +129,9 @@
     <dialog id="board" aria-labelledby="board-title">
       <aside class="board-install" aria-labelledby="board-install-title" data-guild-install hidden>
         <strong id="board-install-title">酒保</strong>
-        <p>常来接委托？把酒馆装到主屏幕，下回一点就到。</p>
-        <p data-install-status></p>
+        <p>想把酒馆装到主屏幕？到冒险家名册里设置。</p>
         <div class="board-actions">
-          <button type="button" data-install-action hidden>安装应用</button>
+          <a href="profile.html#app-settings">前往冒险家名册</a>
           <button type="button" data-install-dismiss>收起提示</button>
         </div>
       </aside>
@@ -141,17 +140,7 @@
           <h2 id="board-title" tabindex="-1"></h2>
         </div>
         <div id="entries"></div>
-        <div class="board-footer">
-          <details class="board-push" data-guild-push hidden>
-            <summary>酒馆通知</summary>
-            <p data-push-status role="status">正在检查通知设置…</p>
-            <div class="board-actions">
-              <button type="button" data-push-toggle hidden></button>
-              <button type="button" data-push-test hidden>发送测试通知</button>
-            </div>
-          </details>
-          <button type="button" id="lower">收起</button>
-        </div>
+        <button type="button" id="lower">收起</button>
       </div>
     </dialog>
     <dialog id="contract" aria-labelledby="contract-title">

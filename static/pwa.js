@@ -51,23 +51,36 @@
   }
   button?.addEventListener('click', () => askInstall(say));
 
+  function watchGuildInstall(render, signal) {
+    guildInstalls.add(render);
+    signal.addEventListener('abort', () => guildInstalls.delete(render), {once: true});
+    render();
+  }
+
   function mountGuildInstall(panel, signal) {
     const action = panel.querySelector('[data-install-action]');
     const instructions = panel.querySelector('[data-install-status]');
+    watchGuildInstall(() => {
+      const isInstalled = standalone() || installedHere;
+      action.hidden = !secure || isInstalled || !installPrompt;
+      if (isInstalled) instructions.textContent = '酒馆应用已安装。';
+      else if (!secure) instructions.textContent = '请通过 HTTPS 打开酒馆以使用应用安装。';
+      else if (installPrompt) instructions.textContent = '安装后可从桌面或主屏幕直接打开酒馆。';
+      else if (appleMobile) instructions.textContent = '在 Safari 的分享菜单里选择「添加到主屏幕」。';
+      else instructions.textContent = '若浏览器支持安装，可在菜单中选择「安装应用」或「添加到主屏幕」。';
+    }, signal);
+    action.addEventListener('click', () => askInstall(text => {
+      if (!signal.aborted) instructions.textContent = text;
+    }), {signal});
+  }
+
+  function mountGuildInstallHint(panel, signal) {
     const fallback = appleMobile || /Android|Chrome|Edg\//.test(navigator.userAgent);
     let eligible = false;
     const render = () => {
       panel.hidden = !eligible || !secure || standalone() || installedHere || dismissed || (!installPrompt && !fallback);
-      action.hidden = !installPrompt;
-      instructions.hidden = Boolean(installPrompt);
-      instructions.textContent = appleMobile ? '在 Safari 的分享菜单里选择「添加到主屏幕」。'
-        : '在浏览器菜单中找「安装应用」或「添加到主屏幕」。';
     };
-    guildInstalls.add(render);
-    signal.addEventListener('abort', () => guildInstalls.delete(render), {once: true});
-    action.addEventListener('click', () => askInstall(text => {
-      if (panel.isConnected) instructions.textContent = text;
-    }), {signal});
+    watchGuildInstall(render, signal);
     panel.querySelector('[data-install-dismiss]').addEventListener('click', () => {
       dismissed = true;
       try { sessionStorage.setItem('xtyf.guild.install-dismissed', '1'); } catch {}
@@ -94,7 +107,7 @@
   window.addEventListener('offline', connection);
   connection();
 
-  window.XTYFPWA = {mountGuildInstall, standalone, appleMobile, registration: Promise.resolve(null)};
+  window.XTYFPWA = {mountGuildInstall, mountGuildInstallHint, standalone, appleMobile, registration: Promise.resolve(null)};
   if (!secure) {
     say('当前环境不支持安装；请使用受信任的 HTTPS 地址及支持的浏览器。仍可直接使用网页。');
     return;
