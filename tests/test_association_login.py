@@ -73,7 +73,7 @@ class AssociationIntegrationTest(unittest.TestCase):
         self.assertEqual(anon_root.status_code, 302)
         self.assertIn('/login?next=/', anon_root.headers['Location'])
 
-    def test_reward_photos_edits_and_deletion_preserve_redemptions(self):
+    def test_reward_photos_edits_and_listing_preserve_redemptions(self):
         admin = self._login_admin()
         hub = '/api/guild-hub/rewards'
         tavern = '/association/api/rewards'
@@ -124,12 +124,33 @@ class AssociationIntegrationTest(unittest.TestCase):
         orders = self.client.get(tavern).json['history']
         self.assertEqual([order['cost'] for order in orders], [8, 6])
 
+        relist_path = f'{hub}/{rid}/relist'
+        self.assertEqual(self.client.post(relist_path, json={}).status_code, 401)
+        username, password, _ = self._create_internal_member(admin)
+        member = app_module.app.test_client()
+        self.assertTrue(member.post('/login', json=dict(username=username, password=password)).json['ok'])
+        self.assertEqual(member.post(relist_path, json={}).status_code, 403)
+        self.assertEqual(admin.post(relist_path, json={}).status_code, 200)
+        relisted = reward()
+        self.assertTrue(relisted['active'])
+        self.assertTrue(relisted['has_redemptions'])
+        catalogue = self.client.get(tavern).json
+        item = next(item for item in catalogue['items'] if item['id'] == rid)
+        self.assertEqual((item['price'], item['stock']), (8, 3))
+        self.assertEqual([(order['id'], order['cost']) for order in catalogue['history']],
+                         [(order['id'], order['cost']) for order in orders])
+        self.assertEqual(self.client.get(f'{tavern_photo}?raw=1').data, base64.b64decode(replacement))
+        self.assertEqual(admin.post(relist_path, json={}).status_code, 200)
+        self.assertEqual(reward()['revision'], relisted['revision'])
+        self.assertEqual(self.client.post(f'{tavern}/redeem', json=dict(id=rid, price=8, request=uuid4().hex)).status_code, 200)
+
         mistake = f'{title}-误建'
         self.assertEqual(admin.post(hub, json=dict(title=mistake, price=2, stock=1, image=image)).status_code, 200)
         mistaken_id = reward(mistake)['id']
         self.assertEqual(admin.post(f'{hub}/{mistaken_id}/remove', json={}).status_code, 200)
         self.assertEqual(admin.post(f'{hub}/{mistaken_id}/delete', json={}).status_code, 200)
         self.assertEqual(admin.get(f'{hub}/{mistaken_id}/photo?raw=1').status_code, 404)
+        self.assertEqual(admin.post(f'{hub}/{mistaken_id}/relist', json={}).status_code, 404)
 
     def test_manager_wins_collision_and_disable_revokes_access(self):
         admin = self._login_admin()

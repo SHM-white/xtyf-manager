@@ -828,6 +828,21 @@ def remove_reward(rid):
     return jsonify(ok=True)
 
 
+@bp.post("/api/guild-hub/rewards/<int:rid>/relist")
+@login_required
+def relist_reward(rid):
+    actor = _require_internal_admin()
+    with closing(_connect()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT active FROM rewards WHERE id=?", (str(rid),)).fetchone()
+        if row is None:
+            raise server.Problem(404, "奖赏不存在或已删除")
+        if not row["active"]:
+            db.execute("UPDATE rewards SET active=1, revision=revision+1 WHERE id=?", (str(rid),))
+            server.record_audit(db, "rewards", "relist", f"#{rid}", actor["id"], actor["name"], {})
+    return jsonify(ok=True)
+
+
 @bp.post("/api/guild-hub/rewards/<int:rid>/delete")
 @login_required
 def delete_reward(rid):

@@ -10,7 +10,7 @@
 
   const MARK_LABELS = { '视': '视觉', '机': '机械', '控': '电控', '宣': '宣传', '硬': '硬件' };
   const ROLE_LABELS = { member: '成员', reader: '只读', admin: '协会管理员' };
-  const ACTION_LABELS = { publish: '发布', edit: '修改', withdraw: '撤回', restore: '恢复发布', approve: '审核通过', reject: '审核打回', remove: '下架', delete: '删除' };
+  const ACTION_LABELS = { publish: '发布', edit: '修改', withdraw: '撤回', restore: '恢复发布', approve: '审核通过', reject: '审核打回', remove: '下架', relist: '重新上架', delete: '删除' };
   const CATEGORY_LABELS = { quests: '委托任务', deliveries: '交付审核', users: '外部用户', rewards: '奖赏柜台', mail: '邮件配置' };
   const MAIL_SOURCE_LABELS = {
     preview: '当前使用主系统开发预览模式（输出 .eml 至预览目录）',
@@ -464,11 +464,11 @@
     openDialog('guild-reward-edit-dialog');
   }
 
-  function rewardAction(item, label, operation, question, message) {
-    const button = el('button', 'btn sm danger', label);
+  function rewardAction(item, label, operation, message, question) {
+    const button = el('button', question ? 'btn sm danger' : 'btn sm primary', label);
     button.type = 'button';
     button.addEventListener('click', async () => {
-      if (!confirm(question)) return;
+      if (question && !confirm(question)) return;
       button.disabled = true;
       try {
         await apiJson(`/api/guild-hub/rewards/${item.id}/${operation}`, {});
@@ -507,10 +507,14 @@
         edit.type = 'button';
         edit.addEventListener('click', () => openRewardEditor(item));
         actions.append(edit);
-        if (item.active) actions.append(rewardAction(item, '下架', 'remove',
-          `确认下架「${item.title}」？下架后酒馆不再展示，兑换记录会保留。`, `奖赏「${item.title}」已下架。`));
-        if (!item.has_redemptions) actions.append(rewardAction(item, '删除', 'delete',
-          `确认永久删除「${item.title}」及其图片？此操作无法撤销。`, `奖赏「${item.title}」已删除。`));
+        if (item.active) {
+          actions.append(rewardAction(item, '下架', 'remove', `奖赏「${item.title}」已下架。`,
+            `确认下架「${item.title}」？下架后酒馆不再展示，兑换记录会保留。`));
+        } else {
+          actions.append(rewardAction(item, '重新上架', 'relist', `奖赏「${item.title}」已重新上架。`));
+        }
+        if (!item.has_redemptions) actions.append(rewardAction(item, '删除', 'delete', `奖赏「${item.title}」已删除。`,
+          `确认永久删除「${item.title}」及其图片？此操作无法撤销。`));
 
         const status = item.active ? '在架' : '已下架';
         card.append(photo, el('h3', '', item.title),
