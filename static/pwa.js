@@ -237,12 +237,13 @@
     const toggle = panel.querySelector('[data-push-toggle]');
     const test = panel.querySelector('[data-push-test]');
     const message = panel.querySelector('[data-push-status]');
+    const testStatus = panel.querySelector('[data-push-test-status]');
     const androidEdge = /Android/.test(navigator.userAgent) && /EdgA\//.test(navigator.userAgent);
     const browserAlternative = androidEdge ? ' 可用 Chrome 或 Firefox 打开同一网站来开启通知。' : '';
     const placeholderMessage = '当前浏览器返回了无效的推送地址，无法接收通知。' + browserAlternative;
     const isPlaceholder = candidate => candidate?.endpoint?.startsWith('https://permanently-removed.invalid/');
     let settings, manager, subscription, csrf, observedWorker;
-    let busy = false;
+    let busy = false, testTimer;
 
     async function pushRequest(data) {
       const response = await fetch('/association/api/push', {
@@ -269,11 +270,37 @@
       toggle.disabled = test.disabled = busy;
     }
 
+    function scheduleTestRefresh() {
+      testTimer = setTimeout(() => {
+        if (!panel.open || signal?.aborted) return;
+        if (busy) scheduleTestRefresh();
+        else run(refresh);
+      }, 3000);
+    }
+
+    function showTestDelivery(delivery) {
+      clearTimeout(testTimer);
+      testStatus.hidden = !delivery;
+      if (!delivery) return;
+      const {state, code} = delivery;
+      const reason = code === 0 ? '服务器未收到推送服务的响应' : `推送服务返回 HTTP ${code}`;
+      const messages = {
+        queued: '测试通知已排队，正在等待发送…',
+        retrying: `${reason}，服务器将重试…`,
+        accepted: '推送服务已接收测试通知，请查看设备通知中心。',
+        failed: code === 404 || code === 410 ? '此设备的推送订阅已失效，请重新开启应用通知。' : `${reason}，测试通知发送失败。`,
+        expired: code === null ? '测试通知在送达推送服务前已超时。' : `测试通知已超时。上次尝试时，${reason}。`,
+      };
+      testStatus.textContent = messages[state];
+      if (state === 'queued' || state === 'retrying') scheduleTestRefresh();
+    }
+
     async function refresh() {
       manager = null;
       subscription = null;
       settings = await pushRequest();
       if (signal?.aborted) return;
+      showTestDelivery(settings.test_delivery);
       if (!settings.public_key) {
         message.textContent = '服务器尚未启用应用通知。';
         return;
@@ -334,7 +361,11 @@
       } finally { busy = false; render(); }
     }
 
-    panel.addEventListener('toggle', () => { if (panel.open) run(refresh); }, {signal});
+    panel.addEventListener('toggle', () => {
+      if (panel.open) run(refresh);
+      else clearTimeout(testTimer);
+    }, {signal});
+    signal?.addEventListener('abort', () => clearTimeout(testTimer), {once: true});
     toggle.addEventListener('click', () => run(async () => {
       if (settings.endpoint) {
         await pushRequest({action: 'disable'});
@@ -351,7 +382,8 @@
       try {
         if (subscription) {
           const oldKey = new Uint8Array(subscription.options.applicationServerKey);
-          if (isPlaceholder(subscription) || oldKey.length !== applicationServerKey.length ||
+          if (isPlaceholder(subscription) || [404, 410].includes(settings.test_delivery?.code) ||
+              oldKey.length !== applicationServerKey.length ||
               oldKey.some((value, index) => value !== applicationServerKey[index])) {
             await subscription.unsubscribe();
             subscription = null;
@@ -378,8 +410,8 @@
       await refresh();
     }, '无法保存通知设置，请检查网络和登录状态后重试。'), {signal});
     test.addEventListener('click', () => run(async () => {
-      await pushRequest({action: 'test'});
-      message.textContent = '测试通知已排队，请查看设备的通知中心。';
+      const result = await pushRequest({action: 'test'});
+      showTestDelivery(result.test_delivery);
     }, '无法提交测试通知，请检查网络后重试。'), {signal});
     if (panel.open) run(refresh);
   }

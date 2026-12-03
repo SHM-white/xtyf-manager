@@ -180,7 +180,7 @@ async function cacheSnapshot(target) {
   phase='Android Edge push subscription diagnostics';
   const pushPage = await context.newPage();
   const realEndpoint = 'https://fcm.googleapis.com/fcm/send/browser-fixture';
-  let writes = 0, endpoint = null;
+  let writes = 0, endpoint = null, testSent = false;
   try {
    await pushPage.addInitScript(realEndpoint => {
     Object.defineProperty(navigator, 'userAgent', {
@@ -206,7 +206,11 @@ async function cacheSnapshot(target) {
    }, realEndpoint);
    await pushPage.route('**/association/api/push', async route => {
     if (route.request().method() === 'GET') {
-     await route.fulfill({json: {public_key: 'AA', endpoint}, headers: {'X-CSRF-Token':'browser-fixture'}});
+     await route.fulfill({json: {public_key: 'AA', endpoint,
+      test_delivery: testSent ? {state:'accepted', code:201} : undefined}, headers: {'X-CSRF-Token':'browser-fixture'}});
+    } else if (route.request().postDataJSON().action === 'test') {
+     testSent = true;
+     await route.fulfill({json: {ok: true, test_delivery: {state:'queued', code:null}}});
     } else if (++writes === 1) {
      await route.fulfill({status: 502, contentType: 'text/html', body: '<p>Bad Gateway</p>'});
     } else {
@@ -230,10 +234,14 @@ async function cacheSnapshot(target) {
    await pushStatus.filter({hasText:'已开启此设备的应用通知'}).waitFor();
    assert.equal(endpoint, realEndpoint);
    assert.equal(writes, 2);
+   const delivery = pushSettings.locator('[data-push-test-status]');
+   await pushSettings.getByRole('button', {name:'发送测试通知'}).click();
+   await delivery.filter({hasText:'测试通知已排队'}).waitFor();
+   await delivery.filter({hasText:'推送服务已接收测试通知'}).waitFor();
   } finally {
    await pushPage.close();
   }
-  passed.push('Android Edge push gets distinct browser, placeholder and HTTP errors; a valid subscription can retry');
+  passed.push('Android Edge push gets distinct browser, placeholder and HTTP errors; a valid subscription can retry and see push-service acceptance');
 
   phase='tavern install hint leads to installation and notifications in the profile';
   await page.emulateMedia({reducedMotion:'reduce'});
