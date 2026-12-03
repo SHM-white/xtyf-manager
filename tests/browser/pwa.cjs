@@ -146,12 +146,22 @@ async function cacheSnapshot(target) {
   assert.equal(attachment.status,200,JSON.stringify(attachment));
   const attachmentURL=attachment.attachments[0].url;
   const image=await page.evaluate(async url=>{
-   const response=await fetch(url);return {status:response.status,type:response.headers.get('Content-Type'),size:(await response.arrayBuffer()).byteLength};
+   const response=await fetch(url);
+   return {status:response.status,type:response.headers.get('Content-Type'),
+    disposition:response.headers.get('Content-Disposition'),size:(await response.arrayBuffer()).byteLength};
   },attachmentURL);
   assert.equal(image.status,200);assert.match(image.type,/image\//);assert.ok(image.size>0);
-  await page.evaluate(url=>{const link=document.createElement('a');link.id='pwa-test-download';link.href=url;link.download='pwa-synthetic.png';link.textContent='下载合成截图';document.body.append(link);},attachmentURL);
-  const imageDownload=page.waitForEvent('download');await page.locator('#pwa-test-download').click();
-  assert.ok(fs.statSync(await (await imageDownload).path()).size>0);
+  assert.match(image.disposition,/attachment;.*pwa-synthetic\.png/i);
+  // Exercise an actual download without depending on the assets page's layout and pointer handlers.
+  const [imageDownload]=await Promise.all([
+   page.waitForEvent('download'),
+   page.evaluate(url=>{
+    const link=document.createElement('a');
+    link.href=url;link.download='pwa-synthetic.png';link.setAttribute('data-no-image-preview','');
+    document.body.append(link);link.click();link.remove();
+   },attachmentURL),
+  ]);
+  assert.equal(fs.statSync(await imageDownload.path()).size,image.size);
   // The actual authenticated PDF generator still returns bytes, never cached.
   const pdf=await page.evaluate(async()=>{
    const response=await fetch('/api/assets/labels.pdf?item_ids=999999');return {status:response.status,type:response.headers.get('Content-Type')};
