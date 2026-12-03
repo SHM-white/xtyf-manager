@@ -8,8 +8,10 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from flask import Blueprint, abort, current_app, jsonify, redirect, request, send_from_directory, session, url_for
-from flask.templating import render_template
+from flask import (
+    Blueprint, Response, abort, current_app, jsonify, redirect, render_template, request,
+    send_from_directory, session, url_for,
+)
 
 from common import DB_PATH, current_user, get_db
 from modules import email_api, password_recovery
@@ -284,6 +286,9 @@ def api(operation):
         else:
             name, role = principal(db)
             manager = current_user()
+            if body is None and operation.startswith("rewards/photo/") and request.args.get("raw") == "1":
+                mime, data = rewards.photo(db, operation.rsplit("/", 1)[1], server.Problem)
+                return Response(data, mimetype=mime)
             if body is None and operation == "session-meta":
                 return jsonify(
                     name=name,
@@ -317,6 +322,7 @@ def api(operation):
                     role,
                     actor_id=manager["id"] if manager else None,
                     actor_display=manager["name"] if manager else None,
+                    review_rewards=True,
                 )
             if operation == "profile" and isinstance(result, dict):
                 result["account_type"] = "internal" if manager else "external"
