@@ -512,6 +512,7 @@ def authenticate_login(data, *, allow_association=False):
     if row is not None and valid_password(password) and check_password_hash(row["password_hash"], password):
         db.execute("DELETE FROM login_attempts WHERE attempt_key=?", (keys[0],))
         db.commit()
+        association.revoke_local_session()
         session.clear()
         session.permanent = True
         session["uid"] = row["id"]
@@ -799,6 +800,7 @@ init_db()
 # ---- 本地调试入口（线上由 systemd 调用 gunicorn，不会走到这里）----
 if __name__ == "__main__":
     association.start_mail_worker(app)
+    association.start_push_worker(app)
     start_invoice_worker()
     start_supplier_refresh_worker()
     app.run(host=os.environ.get("MANAGER_BIND_HOST", "0.0.0.0"), port=PORT)

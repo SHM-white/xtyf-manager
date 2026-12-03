@@ -1,5 +1,7 @@
 """Install metadata, privacy headers, deployment contents and content revisions."""
 import io
+from contextlib import closing
+from uuid import uuid4
 import json
 from pathlib import Path
 import shutil
@@ -10,9 +12,12 @@ import unittest
 from unittest.mock import patch
 
 from PIL import Image
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from test_tasks import app_module
 from modules.pwa import PUBLIC_FILES, MAX_CACHE_BYTES, build_config
 from deploy import package_release
+from modules.association import manager_bridge, web_push
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -64,7 +69,8 @@ class TestPWA(unittest.TestCase):
         client = app_module.app.test_client()
         self.assertEqual(client.post('/login', json={'username': 'admin', 'password': 'ci-test-password-only'}).status_code, 200)
         for path in ('/', '/tasks', '/account', '/assets', '/members', '/manage', '/funds/', '/invoices/',
-                     '/discussions', '/updates', '/admin/security', '/missing-pwa-page'):
+                     '/discussions', '/updates', '/admin/security', '/missing-pwa-page',
+                     '/association/', '/association/profile.html', '/association/rewards.html'):
             response = client.get(path)
             self.assertIn('rel="manifest" href="/manifest.webmanifest"', response.text, path)
             self.assertIn('/static/pwa.js?v=', response.text, path)
@@ -137,6 +143,64 @@ class TestPWA(unittest.TestCase):
         self.assertNotIn('__PWA_CONFIG__', worker)
         self.assertIn(app.extensions['pwa']['version'], worker)
         self.assertIsInstance(json.loads(worker.split('const CONFIG = ', 1)[1].split(';\n', 1)[0]), dict)
+
+    def test_guild_push_lifecycle_and_review_isolation(self):
+        app = app_module.app
+        admin = app.test_client()
+        admin.post('/login', json={'username': 'admin', 'password': 'ci-test-password-only'})
+        device = app.test_client()
+        user = 'pwa_' + uuid4().hex[:16]
+        with app.app_context(), closing(manager_bridge.connect()) as db, db:
+            manager_bridge.server.new_user(db, user, 'guild-pwa-test-password', 'member')
+        device.post('/login', json={'username': user, 'password': 'guild-pwa-test-password'})
+        url = '/association/api/push'
+        self.assertEqual(app.test_client().get(url).status_code, 401)
+        self.assertIsNone(device.get(url).json['public_key'])
+        public = web_push._b64(ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
+            serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint,
+        ))
+        config = {'public': public}
+        suffix = uuid4().hex
+        expected = 'https://fcm.googleapis.com/fcm/send/' + suffix
+        request = {'action': 'enable', 'endpoint': expected, 'public_key': public,
+                   'keys': {'p256dh': public, 'auth': web_push._b64(bytes(16))}}
+        with patch.dict(app.config, GUILD_PUSH=config):
+            self.assertEqual(device.post(url, json=dict(request, endpoint='https://fcm.googleapis.com.example.invalid/send')).status_code, 400)
+            self.assertEqual(device.post(url, json=dict(request, endpoint=expected + '#fragment')).status_code, 400)
+            self.assertEqual(device.post(url, json=dict(request, keys={'p256dh': 'invalid'})).status_code, 400)
+            self.assertEqual(device.post(url, json=dict(request, extra='x' * 9000)).status_code, 413)
+            self.assertEqual(admin.post(url, json=dict(request, endpoint=expected + '-admin')).status_code, 200)
+            self.assertEqual(device.post(url, json=request).status_code, 200)
+            self.assertEqual(device.get(url).json, {'public_key': public, 'endpoint': expected})
+            other_session = app.test_client()
+            other_session.post('/login', json={'username': user, 'password': 'guild-pwa-test-password'})
+            self.assertIsNone(other_session.get(url).json['endpoint'])
+            self.assertEqual(device.post(url, json={'action': 'test'}).status_code, 200)
+            self.assertEqual(device.post(url, json={'action': 'test'}).status_code, 429)
+            quest = admin.post('/api/guild-hub/quests', json={
+                'name': 'Push test', 'detail': 'Push test', 'mark': '视', 'coins': 1, 'capacity': 2,
+            })
+            self.assertEqual(quest.status_code, 200, quest.json)
+            with app.app_context(), closing(manager_bridge.connect()) as db:
+                with db:
+                    web_push.enqueue(db, 'review', owner=user)
+                rows = db.execute(
+                    """SELECT endpoint,kind FROM guild_push_outbox q JOIN guild_push_subscriptions s
+                       ON s.id=q.subscription_id WHERE vapid_key=?""", (public,),
+                ).fetchall()
+                self.assertCountEqual([(row['endpoint'], row['kind']) for row in rows], [
+                    (expected, 'test'), (expected, 'quest'), (expected, 'review'), (expected + '-admin', 'quest'),
+                ])
+                with patch.object(web_push, '_send', return_value=410) as delivery:
+                    self.assertTrue(web_push.deliver_one(db, config))
+                    self.assertEqual(delivery.call_args.args[0]['endpoint'], expected)
+            self.assertIsNone(device.get(url).json['endpoint'])
+            reply = admin.post('/association/api/logout', json={})
+            self.assertEqual(reply.status_code, 200)
+            with app.app_context(), closing(manager_bridge.connect()) as db:
+                self.assertEqual(db.execute(
+                    'SELECT COUNT(*) FROM guild_push_subscriptions WHERE vapid_key=?', (public,),
+                ).fetchone()[0], 0)
 
     def test_native_local_ui_excludes_web_only_installer(self):
         from clients.build_frontend import adapt_template

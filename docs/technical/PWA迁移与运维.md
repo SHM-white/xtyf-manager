@@ -92,3 +92,19 @@ node tests/browser/pwa.cjs
 | 升级与撤回 | 自动化已提供隔离用例；真实设备跨版本安装、回退、不同浏览器/账号仍待验收 |
 
 是否停用旧客户端属于后续独立决策，应以以上真机和生产验收结果为依据。
+
+## 酒馆 Web Push 部署
+
+默认关闭推送。生产服务使用 HTTPS 后，在 `rm-progress.service` 的环境配置中设置以下两个变量。由 OpenSSL 生成一把持久的 P-256 私钥，把权限设为仅服务账号可读，并将文件放在代码目录之外。
+
+```sh
+umask 077
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out guild-vapid.pem
+```
+
+- `PROGRESS_PUSH_VAPID_KEY_FILE` 填私钥的绝对路径。
+- `PROGRESS_PUSH_VAPID_SUBJECT` 填联络邮箱，例如 `mailto:ops@example.org`。
+
+安装 `requirements.txt` 后重启 Web 服务。Gunicorn worker 会自动启动发送队列，服务器需要能通过 HTTPS 访问浏览器的推送服务。上线后用酒馆任务列表底部的「发送测试通知」在各目标设备上验收。更换 VAPID 私钥后，需要让浏览器重新开启通知。请勿把私钥提交到仓库。
+
+订阅和待发通知存放在协会数据库。通知仅携带事件类型，页面详情仍经登录后读取。暂时失败会重试，失效订阅会清理。新委托及审核通知在队列中最长保留 6 小时，测试通知保留 2 分钟。

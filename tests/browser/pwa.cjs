@@ -95,6 +95,32 @@ async function cacheSnapshot(target) {
   await page.screenshot({path:path.join(output,'account-mobile.png'),fullPage:true});
   passed.push('persistent-profile close/reopen preserves session; independent login refresh receives account theme; mobile account UI');
 
+  phase='tavern install hint respects layout, board mode and installation';
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.setViewportSize({width:1280,height:900});
+  await page.goto(base+'/association/');
+  await page.locator('#take').click();
+  const hint = page.locator('[data-guild-install]'), boardFrame = page.locator('.board-frame');
+  await hint.waitFor({state:'visible'});
+  let hintBox = await hint.boundingBox(), boardBox = await boardFrame.boundingBox();
+  assert.ok(hintBox.x + hintBox.width <= boardBox.x);
+  await page.setViewportSize({width:375,height:812});
+  hintBox = await hint.boundingBox(); boardBox = await boardFrame.boundingBox();
+  assert.ok(hintBox.y + hintBox.height <= boardBox.y);
+  await page.locator('summary').filter({hasText:'酒馆通知'}).click();
+  await page.locator('[data-push-status]').filter({hasText:'酒馆暂未启用消息推送'}).waitFor();
+  await page.locator('#lower').click();
+  await page.locator('#turn-in').click();
+  await page.locator('#board[open]').waitFor();
+  assert.equal(await hint.isVisible(),false);
+  await page.locator('#lower').click();
+  await page.locator('#take').click();
+  await hint.waitFor({state:'visible'});
+  await page.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
+  await hint.waitFor({state:'hidden'});
+  passed.push('guild install prompt sits beside or above the task list and hides after installation');
+  await page.setViewportSize({width:1280,height:900});
+
   phase='camera denial and file controls under the worker';
   await page.goto(base+'/assets');await page.locator('#asset-content[aria-busy=false]').waitFor();
   await page.locator('#asset-scan-general').click();await page.locator('[data-scan-input=camera]').click();

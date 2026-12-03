@@ -5,36 +5,77 @@
   const button = document.getElementById('pwa-install');
   const status = document.getElementById('pwa-status');
   const say = text => { if (status) status.textContent = text; };
-  const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const appMode = window.matchMedia('(display-mode: standalone)');
+  const standalone = () => appMode.matches || navigator.standalone === true;
+  const secure = window.isSecureContext && 'serviceWorker' in navigator;
+  const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const guildInstalls = new Set();
+  let installedHere = false;
+  let dismissed = false;
+  try { dismissed = sessionStorage.getItem('xtyf.guild.install-dismissed') === '1'; } catch {}
+
+  function updateInstallButtons() {
+    if (button) button.hidden = !installPrompt || standalone();
+    for (const render of guildInstalls) render();
+  }
   let installPrompt = null;
   const installed = () => {
     installPrompt = null;
-    if (button) button.hidden = true;
+    installedHere = true;
+    updateInstallButtons();
     say('已在独立窗口运行或已完成安装；也可继续在浏览器使用。');
   };
   if (standalone()) installed();
   window.addEventListener('beforeinstallprompt', event => {
-    // Never prompt on page load. The account page is the deliberate install entry.
-    if (!button || standalone()) return;
+    if ((!button && !location.pathname.startsWith('/association/')) || standalone() || installedHere) return;
     event.preventDefault();
     installPrompt = event;
-    button.hidden = false;
+    updateInstallButtons();
     say('此浏览器支持安装。安装后仍需联网处理业务。');
   });
   window.addEventListener('appinstalled', installed);
-  button?.addEventListener('click', async () => {
+  appMode.addEventListener('change', updateInstallButtons);
+
+  async function askInstall(announce) {
     if (!installPrompt) return;
     const prompt = installPrompt;
     installPrompt = null;
-    button.disabled = true;
-    button.hidden = true;
+    updateInstallButtons();
     try {
       await prompt.prompt();
       const choice = await prompt.userChoice;
-      say(choice.outcome === 'accepted' ? '已接受安装请求，请以浏览器的安装结果为准。' : '已取消安装，可继续在浏览器使用。');
-    } catch (_) { say('浏览器未完成安装，请使用浏览器菜单，或继续在网页使用。'); }
-    finally { button.disabled = false; }
-  });
+      if (choice.outcome === 'accepted') installed();
+      announce(choice.outcome === 'accepted' ? '已接受安装请求，请以浏览器的安装结果为准。' : '已取消安装，可继续在浏览器使用。');
+    } catch (_) { announce('浏览器未完成安装，请使用浏览器菜单，或继续在网页使用。'); }
+  }
+  button?.addEventListener('click', () => askInstall(say));
+
+  function mountGuildInstall(panel, signal) {
+    const action = panel.querySelector('[data-install-action]');
+    const instructions = panel.querySelector('[data-install-status]');
+    const fallback = appleMobile || /Android|Chrome|Edg\//.test(navigator.userAgent);
+    let eligible = false;
+    const render = () => {
+      panel.hidden = !eligible || !secure || standalone() || installedHere || dismissed || (!installPrompt && !fallback);
+      action.hidden = !installPrompt;
+      instructions.hidden = Boolean(installPrompt);
+      instructions.textContent = appleMobile ? '在 Safari 的分享菜单里选择「添加到主屏幕」。'
+        : '在浏览器菜单中找「安装应用」或「添加到主屏幕」。';
+    };
+    guildInstalls.add(render);
+    signal.addEventListener('abort', () => guildInstalls.delete(render), {once: true});
+    action.addEventListener('click', () => askInstall(text => {
+      if (panel.isConnected) instructions.textContent = text;
+    }), {signal});
+    panel.querySelector('[data-install-dismiss]').addEventListener('click', () => {
+      dismissed = true;
+      try { sessionStorage.setItem('xtyf.guild.install-dismissed', '1'); } catch {}
+      updateInstallButtons();
+      panel.closest('dialog').querySelector('h2').focus({preventScroll: true});
+    }, {signal});
+    return show => { eligible = show; render(); };
+  }
 
   let notice;
   const connection = () => {
@@ -43,19 +84,22 @@
       notice.className = 'pwa-network-notice';
       notice.setAttribute('role', 'alert');
       notice.textContent = '当前离线，业务操作需联网。已显示的信息可能不再准确；未提交的输入仍保留，请恢复网络后核对再提交。';
-      document.body.append(notice);
     }
-    if (notice) notice.hidden = navigator.onLine;
+    if (notice) {
+      if (!navigator.onLine && !notice.isConnected) document.body.append(notice);
+      notice.hidden = navigator.onLine;
+    }
   };
   window.addEventListener('online', connection);
   window.addEventListener('offline', connection);
   connection();
 
-  if (!window.isSecureContext || !('serviceWorker' in navigator)) {
+  window.XTYFPWA = {mountGuildInstall, standalone, appleMobile, registration: Promise.resolve(null)};
+  if (!secure) {
     say('当前环境不支持安装；请使用受信任的 HTTPS 地址及支持的浏览器。仍可直接使用网页。');
     return;
   }
-  navigator.serviceWorker.register('/sw.js', {scope: '/', updateViaCache: 'none'}).then(registration => {
+  window.XTYFPWA.registration = navigator.serviceWorker.register('/sw.js', {scope: '/', updateViaCache: 'none'}).then(registration => {
     const updateReady = () => say('更新已准备好。保存工作并关闭所有本站窗口后重新打开，即可使用新版。');
     const waiting = () => {
       if (registration.waiting && navigator.serviceWorker.controller) updateReady();
@@ -75,5 +119,9 @@
         registration.update().catch(() => {});
       }
     });
-  }).catch(() => say('安装资源暂不可用，可继续在浏览器使用；请联网重试或联系管理员。'));
+    return registration;
+  }).catch(() => {
+    say('安装资源暂不可用，可继续在浏览器使用；请联网重试或联系管理员。');
+    return null;
+  });
 })();

@@ -12,7 +12,7 @@ from flask import Blueprint, current_app, jsonify, render_template, request
 
 from common import ROLE_NAMES, current_user, get_db, login_required
 from modules import mail_service
-from . import manager_bridge, registration, rewards, server
+from . import manager_bridge, registration, rewards, server, web_push
 
 bp = Blueprint("guild_hub", __name__)
 
@@ -273,6 +273,7 @@ def create_quest():
         after_obj = {"name": name, "detail": detail, "mark": mark, "coins": coins, "capacity": capacity, "status": "active"}
         server.record_quest_history(db, qid, "publish", actor["id"], actor["name"], f"发布委托「{name}」", {}, after_obj)
         server.record_audit(db, "quests", "publish", f"#{qid} {name}", actor["id"], actor["name"], after_obj)
+        web_push.enqueue(db, "quest")
     return jsonify(ok=True, id=qid)
 
 
@@ -361,6 +362,7 @@ def restore_quest(qid):
         after_obj = _quest_snapshot(updated)
         server.record_quest_history(db, qid, "restore", actor["id"], actor["name"], f"恢复发布委托「{row['name']}」", before_obj, after_obj)
         server.record_audit(db, "quests", "restore", f"#{qid} {row['name']}", actor["id"], actor["name"], {})
+        web_push.enqueue(db, "quest")
     return jsonify(ok=True)
 
 
@@ -466,6 +468,7 @@ def approve_delivery(sid):
             actor["name"],
             {"coins": row["coins"], "note": review_note},
         )
+        web_push.enqueue(db, "review", owner=row["name"])
     return jsonify(ok=True, status="done", coins=row["coins"])
 
 
@@ -519,6 +522,7 @@ def reject_delivery(sid):
             actor["name"],
             {"reason": reason, "email": recipient_email},
         )
+        web_push.enqueue(db, "review", owner=row["name"])
 
     mgr_mail = current_app.config.get("MAIL_SETTINGS")
     dev_bypass = bool(current_app.config.get("DEV_AUTH_BYPASS"))

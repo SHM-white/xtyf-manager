@@ -382,19 +382,50 @@ button:active { transform: translateY(1px); }
   inset: auto clamp(12px, 4vw, 90px) var(--board-bottom) auto;
   width: min(53vw, 660px);
   max-width: none;
-  padding: 8px;
+  padding: 0;
   margin: 0;
   color: var(--cream);
+  border: 0;
+  background: transparent;
+  overflow: visible;
+}
+#board[open] {
+  display: grid;
+  align-items: end;
+}
+#board::backdrop { background: #120a0414; }
+.board-frame, .board-install {
   border: 3px double #a68353;
   background: linear-gradient(#130d0995, #231711b8), url("assets/oak-plank.webp") center / cover;
   box-shadow: inset 1px 1px 2px #bb9668, inset -2px -3px 6px #190e06, 0 8px 30px #130905bc;
 }
-#board::backdrop { background: #120a0414; }
 .board-frame {
   display: flex;
   flex-direction: column;
   max-height: min(77svh, calc(100svh - var(--board-bottom) - 96px));
-  padding: 0 3px 3px;
+  min-width: 0;
+  padding: 8px 11px 11px;
+}
+.board-install { padding: 10px 12px; font-size: 15px; line-height: 1.45; }
+.board-install strong { color: #f3cb85; }
+.board-install p, .board-push p { margin: 4px 0 8px; }
+.board-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.board-footer {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  flex: none;
+  padding-top: 8px;
+}
+.board-push { min-width: 0; max-height: 25svh; overflow-y: auto; font-size: 14px; }
+.board-push summary { color: #edcea1; cursor: pointer; padding: 5px 0; }
+@media (min-width: 681px) {
+  #board:has(.board-install:not([hidden])) {
+    width: calc(min(53vw, 660px) + min(26vw, 220px) + 12px);
+    grid-template-columns: min(26vw, 220px) minmax(0, 1fr);
+    gap: 12px;
+  }
 }
 .quest { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .board-heading { flex: none; text-align: center; padding: 0 8px 4px; border-bottom: 1px solid #80633f; }
@@ -432,8 +463,8 @@ button:active { transform: translateY(1px); }
 }
 .quest p { font-size: 15px; color: #f0debe; }
 .reward { display: block; margin-top: 5px; font-size: 14px; color: #f3cb85; }
-.board-frame button { flex: none; background: #342116; color: #ffebc7; border: 3px double #bf9b63; padding: 5px 12px; }
-.board-frame #lower { align-self: flex-end; margin-top: 8px; padding-inline: 18px; color: #edcea1; }
+.board-frame button, .board-install button { flex: none; background: #342116; color: #ffebc7; border: 3px double #bf9b63; padding: 5px 12px; }
+.board-frame #lower { margin-left: auto; padding-inline: 18px; color: #edcea1; }
 .empty { padding: 16px 0 8px; }
 .empty button { margin-top: 10px; }
 @media (max-width: 680px) {
@@ -449,6 +480,7 @@ button:active { transform: translateY(1px); }
   .bar-controls { margin-left: auto; }
   #board { --board-bottom: 16px; right: 8px; width: min(82vw, 410px); }
   .board-frame { max-height: 54svh; }
+  .board-install { margin-bottom: 8px; max-height: 35svh; overflow-y: auto; }
   .board-heading h2 { font-size: 21px; }
   .quest { flex-direction: column; align-items: stretch; gap: 8px; padding: 14px 17px; }
   .quest button { align-self: flex-end; }
@@ -460,6 +492,9 @@ button:active { transform: translateY(1px); }
   #speech { margin-block: 2px 5px; font-size: 16px; }
   #board { --board-bottom: 8px; }
   .board-frame { max-height: calc(100svh - 82px); }
+}
+@media (max-width: 680px) and (max-height: 520px) and (orientation: landscape) {
+  #board:has(.board-install:not([hidden])) .board-frame { max-height: min(55svh, calc(100svh - 82px)); }
 }
 @media (prefers-reduced-motion: reduce) {
   .close-shot { transition: none; }

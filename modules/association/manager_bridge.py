@@ -10,9 +10,11 @@ from pathlib import Path
 
 from flask import Blueprint, abort, current_app, jsonify, redirect, request, send_from_directory, session, url_for
 
+from flask.templating import render_template
+
 from common import DB_PATH, current_user, get_db
 from modules import email_api, password_recovery
-from . import registration, rewards, server
+from . import registration, rewards, server, web_push
 
 bp = Blueprint("association", __name__, url_prefix="/association")
 PUBLIC_FILES = {"index.html", "guild.js", "tavern.js", "tavern.css", "admin.html", "admin.js",
@@ -31,7 +33,9 @@ def install(app):
     path = server.initialize(folder)
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS manager_identities(member_id INTEGER PRIMARY KEY, owner TEXT UNIQUE NOT NULL)")
+        db.executescript(web_push.SCHEMA)
     app.config["ASSOCIATION_DB"] = str(path)
+    web_push.load_config(app)
     app.register_blueprint(bp)
 
 
@@ -45,6 +49,10 @@ def start_mail_worker(app):
         ),
         daemon=True,
     ).start()
+
+
+def start_push_worker(app):
+    web_push.start_worker(app, connect)
 
 
 def manager_identifier(identifier):
@@ -78,9 +86,10 @@ def manager_email_taken(email):
 
 def revoke_local_session():
     token = session.get("guild_token")
-    if token:
+    if token or session.get("guild_push_binding"):
         with closing(connect()) as db, db:
             db.execute("DELETE FROM sessions WHERE token=?", (token,))
+            web_push.forget_device(db)
 
 
 def verify_local_credentials(identifier, password):
@@ -105,6 +114,7 @@ def login_local(identifier, password):
             reason = f"（原因：{row['banned_reason']}）" if row["banned_reason"] else ""
             return {"ok": False, "banned": True, "error": f"该账号已被暂时封禁{reason}"}
         token = secrets.token_urlsafe(32)
+        web_push.forget_device(db)
         db.execute("DELETE FROM sessions WHERE expires<=? OR token=?", (int(time.time()), session.get("guild_token", "")))
         db.execute("INSERT INTO sessions VALUES(?,?,?)", (token, name, int(time.time()) + 86400))
     session.clear()
@@ -164,6 +174,10 @@ def page(file="index.html"):
                 return redirect(url_for("guild_hub.index"))
         elif not has_valid_local_session():
             return redirect(url_for("login", portal="association", next=request.path))
+        if current_app.config["PWA_ENABLED"]:
+            source = (server.ROOT / file).read_text(encoding="utf-8")
+            head = render_template("_pwa_head.html")
+            return source.replace("</head>", head + "</head>", 1)
     return send_from_directory(server.ROOT, file)
 
 
@@ -177,6 +191,20 @@ def asset(file):
 @bp.errorhandler(server.Problem)
 def problem_response(problem):
     return jsonify(error=str(problem)), problem.status
+
+
+@bp.route("/api/push", methods=["GET", "POST"])
+def push_settings():
+    with closing(connect()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        owner, _role = principal(db)
+        manager = current_user()
+        if request.method == "GET":
+            return jsonify(web_push.status(db, owner, manager))
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            raise server.Problem(400, "请求必须是 JSON 对象")
+        return jsonify(web_push.change(db, owner, manager, body))
 
 
 @bp.route("/api/<path:operation>", methods=["GET", "POST"])
@@ -248,6 +276,7 @@ def api(operation):
             result = registration.reset_password(db, body, server.Problem, server.password_hash)
         elif body is not None and operation == "logout":
             db.execute("DELETE FROM sessions WHERE token=?", (session.get("guild_token", ""),))
+            web_push.forget_device(db)
             session.clear()
             result = {}
         else:
