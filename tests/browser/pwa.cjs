@@ -393,6 +393,7 @@ async function cacheSnapshot(target) {
   fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({ok:true,passed,realDevices:false,production:false,actualInstallation:false},null,2));
   console.log('PWA_OK '+JSON.stringify({passed,realDevices:false,production:false,actualInstallation:false}));
  }catch(error){
+  console.error('PWA failed during '+phase, error);
   await recordFailure(error,{output,page,engine:'Chromium',phase,passed,pageErrors:errors});console.error(log.slice(-3500));process.exitCode=1;
  }finally{
   if(other)await other.close();if(browser)await browser.close();if(context)await context.close();server.kill();fs.rmSync(profile,{recursive:true,force:true});

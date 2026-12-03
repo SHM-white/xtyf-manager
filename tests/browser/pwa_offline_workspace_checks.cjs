@@ -23,11 +23,22 @@ module.exports = async function checkOfflineWorkspace({page, context, base, api,
     function assertAccount(account) { if(!account?.assets) throw Error('Missing verified asset workspace'); }
   },{key:draftKey,title:draftTitle});
 
-  const cold = await context.newPage({viewport:{width:375,height:812}});
+  const cold = await context.newPage();
+  await cold.setViewportSize({width:375,height:812});
+  const csrf = await context.request.get(base+'/api/csrf');
+  assert.equal(csrf.ok(), true);
+  const headers = {'X-CSRF-Token': (await csrf.json()).csrf_token};
+  async function setNetworkOffline(offline) {
+    const response = await context.request.post(base+'/__pwa_fixture__/network', {
+      headers, data:{offline},
+    });
+    assert.equal(response.ok(), true, await response.text());
+    await context.setOffline(offline);
+  }
   const printedCode = 'M:'+item.id;
   const unitCode = 'U:'+unit.id;
-  await context.setOffline(true);
   try {
+    await setNetworkOffline(true);
     await cold.goto(base+'/');
     await cold.getByRole('heading',{name:'离线工作台'}).waitFor();
     await cold.getByRole('heading',{name:draftTitle}).waitFor();
@@ -84,7 +95,7 @@ module.exports = async function checkOfflineWorkspace({page, context, base, api,
     await cold.locator('#pwa-scan-result').filter({hasText:'已在清单中'}).waitFor();
     await cold.locator('#pwa-scan-close').click();
 
-    await context.setOffline(false);
+    await setNetworkOffline(false);
     await cold.locator('#pwa-scan-resume').click();
     await cold.locator('#asset-take-detail').getByRole('heading',{name:new RegExp('盘点 #'+take.id)}).waitFor();
     await cold.locator('[data-life=take-start-scan]').click();
@@ -95,7 +106,7 @@ module.exports = async function checkOfflineWorkspace({page, context, base, api,
     await cold.locator('#asset-scan-list').click();
     await cold.locator('#asset-scan-queue').getByText('PWA 离线启动入库测试',{exact:false}).waitFor();
   } finally {
-    await context.setOffline(false);
+    await setNetworkOffline(false);
     await cold.close();
   }
   const close = await api(page,'/api/assets/units/stocktakes/record',{

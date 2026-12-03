@@ -67,7 +67,9 @@
   async function liveAccount() {
     try {
       const response = await fetch('/pwa/device-account', {
-        credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+        // WebKit can report a cancelled fetch as an access-control error when
+        // the document navigates away while this small session check is pending.
+        credentials: 'same-origin', cache: 'no-store', redirect: 'error', keepalive: true,
         signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(4000) : undefined,
       });
       if (!response.ok) return undefined;
