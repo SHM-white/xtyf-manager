@@ -351,7 +351,7 @@ def init_db():
 # ---- 响应头：API 与主页禁止缓存，保证看板"5 秒自动刷新"体验 ----
 @app.after_request
 def add_no_cache(resp):
-    if request.path.startswith("/api/") or request.path == "/":
+    if request.path == "/" or (request.path.startswith("/api/") and not getattr(g, "guild_reward_photo", False)):
         resp.headers["Cache-Control"] = "no-store"
     return resp
 

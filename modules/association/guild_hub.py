@@ -8,7 +8,7 @@ import time
 from contextlib import closing
 from email.headerregistry import Address
 
-from flask import Blueprint, Response, current_app, jsonify, render_template, request
+from flask import Blueprint, current_app, jsonify, render_template, request
 
 from common import ROLE_NAMES, current_user, get_db, login_required
 from modules import mail_service
@@ -218,7 +218,7 @@ def overview():
                 for r in user_rows
             ]
             payload["rewards"] = [
-                dict(r) for r in db.execute("""SELECT r.id, r.title, r.price, r.stock, r.active, r.revision,
+                dict(r) for r in db.execute("""SELECT r.id, r.title, r.price, r.stock, r.active, r.revision, r.photo_revision,
                     EXISTS(SELECT 1 FROM redemptions d WHERE d.reward=r.id) AS has_redemptions
                     FROM rewards r ORDER BY r.active DESC, r.id DESC""")
             ]
@@ -868,7 +868,7 @@ def reward_photo(rid):
     with closing(_connect()) as db:
         mime, data = rewards.photo(db, rid, server.Problem, include_inactive=True)
     if request.args.get("raw") == "1":
-        return Response(data, mimetype=mime)
+        return manager_bridge.reward_photo_response(mime, data)
     return jsonify(ok=True, image=rewards.photo_data_url(mime, data))
 
 

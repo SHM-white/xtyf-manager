@@ -9,7 +9,7 @@ from contextlib import closing
 from pathlib import Path
 
 from flask import (
-    Blueprint, Response, abort, current_app, jsonify, redirect, render_template, request,
+    Blueprint, Response, abort, current_app, g, jsonify, redirect, render_template, request,
     send_from_directory, session, url_for,
 )
 
@@ -189,7 +189,19 @@ def page(file="index.html"):
 def asset(file):
     if (server.ROOT / "assets" / file).is_symlink():
         abort(404)
-    return send_from_directory(server.ROOT / "assets", file)
+    return send_from_directory(server.ROOT / "assets", file, max_age=3600)
+
+
+def reward_photo_response(mime, data):
+    # Call only after checking the current session and item visibility.
+    response = Response(data, mimetype=mime)
+    response.add_etag()
+    response.make_conditional(request)
+    response.cache_control.private = True
+    response.cache_control.no_cache = True
+    response.vary.add("Cookie")
+    g.guild_reward_photo = response.status_code in (200, 304)
+    return response
 
 
 @bp.errorhandler(server.Problem)
@@ -288,7 +300,7 @@ def api(operation):
             manager = current_user()
             if body is None and operation.startswith("rewards/photo/") and request.args.get("raw") == "1":
                 mime, data = rewards.photo(db, operation.rsplit("/", 1)[1], server.Problem)
-                return Response(data, mimetype=mime)
+                return reward_photo_response(mime, data)
             if body is None and operation == "session-meta":
                 return jsonify(
                     name=name,
