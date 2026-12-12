@@ -41,31 +41,31 @@ class GuildPromotionTests(unittest.TestCase):
         self.quest = quest
         self.path = f'/guild/promotions/{self.file}'
         self.external.post('/login', json=dict(username=self.owner, password='original-password'))
-        self.code = self.external.post('/association/api/promotion-proof', json={}).json['code']
-        self.form = dict(username=self.owner, name='内部'+self.owner, method='code', evidence=self.code)
-        self.password = 'initial-promotion-password'
+        self.form = dict(username=self.owner, name='内部'+self.owner)
+        self.password = 'original-password'
 
     def guild(self):
         db = sqlite3.connect(self.app.config['ASSOCIATION_DB'])
         db.row_factory = sqlite3.Row
         return db
 
-    def preview(self, **values):
-        res = self.admin.post(self.path, data=self.form | values)
+    def form_data(self, **values):
+        res = self.admin.get(self.path)
         self.assertEqual(res.status_code, 200, res.text[-1200:])
-        return re.search(r'name="token" value="([^"]+)"', res.text)[1]
+        token = re.search(r'name="token" value="([^"]+)"', res.text)[1]
+        return dict(self.form, token=token) | values
 
-    def confirm(self, token, client=None):
-        return (client or self.admin).post(self.path + '/confirm',
-                                           data=dict(token=token, password=self.password, verified='yes'))
+    def confirm(self, data, client=None):
+        return (client or self.admin).post(self.path + '/confirm', data=data)
 
     def test_receipt_history_permissions_and_redemption(self):
         group = self.admin.post('/api/groups', json={'name':self.owner}).json['id']
         page = self.admin.get(self.path)
         self.assertIn('旧昵称', page.text)
-        snapshot = self.admin.post(self.path, data=self.form | dict(group_ids=group))
-        self.assertIn('转正后可用 <strong>60 铜币', snapshot.text)
-        token = re.search(r'name="token" value="([^"]+)"', snapshot.text)[1]
+        self.assertIn('<strong>60 铜币', page.text)
+        self.assertNotIn('确认码', page.text)
+        self.assertNotIn('name="password"', page.text)
+        token = self.form_data(group_ids=group)
         self.assertEqual(self.confirm(token).status_code, 200)
         self.assertEqual(self.confirm(token).status_code, 200)
         self.assertEqual(self.external.get('/association/api/me').status_code, 401)
@@ -74,8 +74,14 @@ class GuildPromotionTests(unittest.TestCase):
                                         json=dict(confirm_name=self.owner)).status_code, 404)
         self.assertNotIn(self.owner, [r['name'] for r in self.admin.get('/api/guild-hub/overview').json['users']])
         self.external.auto_onboard = False
-        self.assertTrue(self.external.post('/login', json=dict(username=self.owner,password=self.password)).json['must_change_password'])
-        self.assertEqual(self.external.get('/account/tavern').location, '/account')
+        login = self.external.post('/login', json=dict(username=self.owner, password=self.password)).json
+        self.assertEqual(login['account_type'], 'internal')
+        self.assertFalse(login['must_change_password'])
+        with closing(sqlite3.connect(DB_PATH)) as db:
+            address, verified, stored = db.execute("""SELECT address,verified,password_hash FROM member_email
+                JOIN members ON members.id=member_email.member_id WHERE username=?""", (self.owner,)).fetchone()
+            self.assertEqual((address, verified), (self.email, 0))
+            self.assertFalse(stored.startswith('guild-scrypt$'))
         self.external.post('/api/password', json={'old':self.password, 'new':'member-new-password'})
         self.assertIn('/account/tavern', self.external.get('/account').text)
         self.assertEqual(self.external.get('/api/account/profile').json['profile']['group_ids'], [group])
@@ -102,6 +108,14 @@ class GuildPromotionTests(unittest.TestCase):
                                         json={'revision':0,'reason':'测试撤销'}).status_code,200)
         self.assertIn('当前可用 <strong>60', self.external.get('/account/tavern').text)
 
+    def test_verified_email_and_original_password_can_sign_in(self):
+        with closing(self.guild()) as db, db:
+            db.execute("UPDATE users SET email_verified=1 WHERE name=?", (self.owner,))
+        self.assertEqual(self.confirm(self.form_data()).status_code, 200)
+        login = self.external.post('/login', json=dict(username=self.email, password=self.password))
+        self.assertEqual(login.json['account_type'], 'internal')
+        self.assertIn('2026001', self.external.get('/account/tavern').text)
+
     def test_promoted_member_roundtrip_with_pending_order_and_fixed_payout(self):
         from deploy.consistent_snapshot import create_snapshot, restore_snapshot
         from deploy.update_release import DATA_PATHS, migration_environment
@@ -114,7 +128,7 @@ class GuildPromotionTests(unittest.TestCase):
             sid = db.execute("""INSERT INTO submissions(name,quest,note,mime,image)
                 VALUES(?,?,'验收','image/png',X'01')""", (self.owner, self.quest)).lastrowid
         self.assertEqual(self.admin.post(f'/api/guild-hub/deliveries/{sid}/approve', json={}).json['coins'], 80)
-        self.assertEqual(self.confirm(self.preview()).status_code, 200)
+        self.assertEqual(self.confirm(self.form_data()).status_code, 200)
         edit = dict(name='已完成', detail='历史', mark='控', coins=5, capacity=1)
         self.assertEqual(self.admin.post(f'/api/guild-hub/quests/{self.quest}/edit', json=edit).status_code, 200)
 
@@ -181,28 +195,33 @@ class GuildPromotionTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT status FROM redemptions WHERE id=?',
                                         (self.order,)).fetchone()[0], 'pending')
 
-    def test_close_unfinished_and_stale_preview(self):
-        token = self.preview()
+    def test_close_unfinished_and_stale_form(self):
+        token = self.form_data()
         with closing(self.guild()) as db, db:
             quest = db.execute("INSERT INTO quests(name,detail,mark,status) VALUES('撤回委托','旧','控','withdrawn')").lastrowid
             db.execute("INSERT INTO progress VALUES(?,?,'submitted',123,NULL)",(self.owner,quest))
             db.execute("""INSERT INTO submissions(name,quest,note,image,mime) VALUES(?,?,'交付说明',X'0102','image/png')""",
                        (self.owner,quest))
         self.assertEqual(self.confirm(token).status_code,409)
-        blocked = self.admin.post(self.path, data=self.form)
-        self.assertIn('还有未结委托',blocked.text)
+        blocked = self.admin.get(self.path)
+        self.assertIn('个未结委托',blocked.text)
         self.assertNotIn('name="token"',blocked.text)
         close = self.path + '/close/' + str(quest)
         conflict = self.admin.post(close,data={'reason':'无法继续','state':'taken/123'})
         self.assertEqual(conflict.status_code,409)
         self.assertIn('data-promotion-input', conflict.text)
         self.assertNotIn('name="token"', conflict.text)
-        self.assertEqual(self.admin.post(close,data={'reason':'无法继续','state':'submitted/123'}).status_code,303)
-        token = self.preview()
+        self.assertEqual(self.admin.post(close,data={'reason':'无法继续','state':'submitted/123'}).status_code,409)
+        self.assertNotIn('手动结案</summary>', blocked.text)
+        with closing(self.guild()) as db, db:
+            db.execute("UPDATE progress SET status='taken',updated=124 WHERE name=? AND quest=?", (self.owner,quest))
+            db.execute("UPDATE submissions SET review_status='rejected' WHERE name=? AND quest=?", (self.owner,quest))
+        self.assertEqual(self.admin.post(close,data={'reason':'无法继续','state':'taken/124'}).status_code,303)
+        token = self.form_data()
         purchase = self.external.post('/association/api/rewards/redeem',json={'id':self.item,'price':15,'request':'while-previewing'})
         self.assertEqual(purchase.status_code,200)
         self.assertEqual(self.confirm(token).status_code,409)
-        self.assertEqual(self.confirm(self.preview(username=self.owner+'_new')).status_code,200)
+        self.assertEqual(self.confirm(self.form_data(username=self.owner+'_new')).status_code,200)
         self.external.post('/login',json=dict(username=self.owner+'_new',password=self.password))
         archive = self.external.get('/account/tavern')
         self.assertIn('无法继续',archive.text)
@@ -211,10 +230,34 @@ class GuildPromotionTests(unittest.TestCase):
         self.assertEqual(self.external.get(link).data,b'\x01\x02')
         self.assertEqual(self.admin.get(link).status_code,404)
 
+    def test_external_claims_only_unsubmitted_or_rejected_can_be_cancelled(self):
+        path = f'/api/guild-hub/users/{self.file}/claims'
+        with closing(self.guild()) as db, db:
+            for state in ('taken', 'rejected', 'pending'):
+                quest = db.execute("INSERT INTO quests(name,detail,mark) VALUES(?,'说明','视')", (state,)).lastrowid
+                db.execute("INSERT INTO progress VALUES(?,?,?,?,NULL)",
+                           (self.owner, quest, 'submitted' if state == 'pending' else 'taken', 123))
+                if state != 'taken':
+                    db.execute("""INSERT INTO submissions(name,quest,note,image,mime,review_status)
+                                VALUES(?,?,'原交付',X'0102','image/png',?)""", (self.owner, quest, state))
+        tasks = self.admin.get(path).json['tasks']
+        self.assertEqual({t['name'] for t in tasks if t['cancellable']}, {'taken','rejected'})
+        self.assertNotEqual(self.external.get(path).status_code, 200)
+        for task in tasks:
+            url = path + '/' + str(task['quest']) + '/cancel'
+            body = dict(name=self.owner, state=f"{task['status']}/{task['updated']}", reason='取消测试')
+            self.assertNotEqual(self.external.post(url, json=body).status_code, 200)
+            expected = 200 if task['name'] in ('taken', 'rejected') else 409
+            self.assertEqual(self.admin.post(url, json=body).status_code, expected)
+        updated = self.admin.get(path).json
+        self.assertEqual({t['status'] for t in updated['tasks']}, {'done','submitted'})
+        self.assertEqual(len(updated['closed']), 2)
+        self.assertTrue(any(t['has_image'] and t['note'] == '原交付' for t in updated['closed']))
+
     def test_racing_admins_share_one_credit(self):
         other = self.app.test_client()
         other.post('/login',json=dict(username='admin',password='ci-test-password-only'))
-        tokens = [self.preview(),self.preview()]
+        tokens = [self.form_data(),self.form_data()]
         barrier = Barrier(2)
         def submit(client, token):
             barrier.wait(timeout=10)
@@ -226,7 +269,7 @@ class GuildPromotionTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT SUM(bonus) FROM guild_promotions WHERE file_id=?',(self.file,)).fetchone()[0],30)
 
     def test_interrupted_transfer_finishes_before_next_login(self):
-        token = self.preview(username=self.owner+'_new')
+        token = self.form_data(username=self.owner+'_new')
         with patch.object(promotion_storage,'apply_receipt',side_effect=RuntimeError('synthetic interruption')):
             with patch.dict(self.app.config, PROPAGATE_EXCEPTIONS=False):
                 self.assertEqual(self.confirm(token).status_code,500)
@@ -243,16 +286,19 @@ class GuildPromotionTests(unittest.TestCase):
         created = self.admin.post('/api/member', json=dict(login, name='项管', role='manager')).json
         manager.post('/login', json=login)
         self.assertEqual(manager.get(self.path).status_code, 403)
-        self.assertEqual(self.confirm(self.preview(), manager).status_code, 403)
+        self.assertEqual(self.confirm(self.form_data(), manager).status_code, 403)
         self.assertEqual(manager.post(f"/api/member/{created['id']}/role", json={'role':'reserve'}).status_code, 403)
         self.assertEqual(self.external.get('/association/api/me').status_code, 200)
 
-    def test_guarded_candidates_and_manual_verification(self):
-        self.assertEqual(self.admin.post(self.path,data=self.form|dict(evidence='wrong')).status_code,409)
-        self.assertEqual(self.admin.post(self.path,data=self.form|dict(username='admin')).status_code,409)
-        self.assertEqual(self.admin.post(self.path,data=self.form|dict(group_ids=999999)).status_code,409)
-        token = self.preview(method='manual',evidence='当面核对招新名册和学号')
-        self.assertEqual(self.admin.post(self.path+'/confirm',data={'token':token,'password':self.password}).status_code,400)
+    def test_guarded_candidates_and_stale_credentials(self):
+        self.assertEqual(self.confirm(self.form_data(username='admin')).status_code, 409)
+        self.assertEqual(self.confirm(self.form_data(group_ids=999999)).status_code, 409)
+        self.assertEqual(self.confirm(dict(self.form, token='invalid')).status_code, 409)
+        token = self.form_data()
+        with closing(self.guild()) as db, db:
+            db.execute("UPDATE users SET salt=? WHERE name=?", (uuid4().hex, self.owner))
+        self.assertEqual(self.confirm(token).status_code, 409)
+        token = self.form_data()
         for role, banned in [('reader',0),('admin',0),('member',1)]:
             with closing(self.guild()) as db, db:
                 db.execute('UPDATE users SET role=?,is_banned=? WHERE name=?',(role,banned,self.owner))
@@ -266,14 +312,14 @@ class GuildPromotionTests(unittest.TestCase):
         with closing(self.guild()) as db, db:
             server.new_user(db, second, 'other-original-password', 'member', nickname='旧昵称')
             other_file = db.execute('SELECT id FROM guild_files WHERE username=?', (second,)).fetchone()[0]
-        wrong_code = self.admin.post(f'/guild/promotions/{other_file}', data=self.form)
-        self.assertEqual(wrong_code.status_code, 409)
+        wrong_file = self.admin.post(f'/guild/promotions/{other_file}/confirm', data=self.form_data())
+        self.assertEqual(wrong_file.status_code, 409)
         name = self.form['name']
         self.admin.post('/api/member', json=dict(username=second+'_internal', name=name))
-        token = self.preview()
-        self.assertEqual(self.confirm(token).status_code, 409)
-        res = self.admin.post(self.path+'/confirm', data=dict(token=token, verified='yes',
-                              distinct_people='yes', password=self.password))
+        conflict = self.confirm(self.form_data(distinct_people='yes'))
+        self.assertEqual(conflict.status_code, 409)
+        token = re.search(r'name="token" value="([^"]+)"', conflict.text)[1]
+        res = self.confirm(dict(self.form, token=token, distinct_people='yes'))
         self.assertEqual(res.status_code, 200)
         other = self.app.test_client()
         other.post('/login', json=dict(username=second,password='other-original-password'))
@@ -281,19 +327,19 @@ class GuildPromotionTests(unittest.TestCase):
         with closing(self.guild()) as db:
             self.assertIsNone(db.execute('SELECT member_id FROM guild_promotions WHERE file_id=?', (other_file,)).fetchone())
 
-    def test_preview_matches_external_and_proposed_names(self):
+    def test_conflict_matches_external_and_proposed_names(self):
         real, proposed = self.owner + '实名', self.owner + '拟用名'
         with closing(self.guild()) as db, db:
             db.execute('UPDATE users SET real_name=? WHERE name=?', (real, self.owner))
         for suffix, name in [('a', real), ('b', proposed)]:
             self.assertTrue(self.admin.post('/api/member', json=dict(username=self.owner+suffix, name=name)).json['ok'])
-        preview = self.admin.post(self.path, data=dict(self.form, name=proposed))
+        preview = self.confirm(self.form_data(name=proposed))
         self.assertIn('匹配酒馆实名', preview.text)
         self.assertIn('匹配拟用姓名', preview.text)
         self.assertIn(self.owner+'a', preview.text)
         self.assertIn(self.owner+'b', preview.text)
-        self.assertEqual(self.confirm(self.preview(name=self.owner+'不同姓名')).status_code, 409)
-        shared = self.admin.post(self.path, data=dict(self.form, name=real))
+        self.assertEqual(self.confirm(self.form_data(name=self.owner+'不同姓名')).status_code, 409)
+        shared = self.admin.get(self.path)
         self.assertEqual(shared.text.count('匹配酒馆实名、拟用姓名'), 1)
 
     def test_legacy_file_backfill_is_repeatable_and_survives_username_change(self):

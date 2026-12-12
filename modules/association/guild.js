@@ -183,7 +183,6 @@ document.addEventListener('click', event => {
 
 const screens = {
   'index.html': ['tavern', 'mountHall'],
-  'admin.html': ['admin', 'mountAdmin'],
   'rewards.html': ['rewards', 'mountRewards'],
   'profile.html': ['profile', 'mountProfile']
 };
@@ -221,9 +220,9 @@ function getSessionMeta() {
 
 function syncTavernChrome() {
   getSessionMeta().then(meta => {
-    const isInternal = meta?.account_type === 'internal';
+    const canManage = meta?.account_type === 'internal' && Boolean(meta.hub_url);
     document.querySelectorAll('[id="back-manager"], [data-staff-link]').forEach(el => {
-      if (el.isConnected) el.hidden = !isInternal;
+      if (el.isConnected) el.hidden = !canManage;
     });
   });
 }

@@ -265,7 +265,6 @@ button:active { transform: translateY(1px); }
 #music[aria-pressed="true"]::before {
   background: var(--brass);
 }
-.hall-tools { position: fixed; top: 16px; right: 20px; z-index: 6; }
 .room-corners {
   display: flex;
   flex-wrap: wrap;
@@ -358,7 +357,8 @@ button:active { transform: translateY(1px); }
 }
 .board-raised .close-shot { transform: translateX(calc(-33.33% - 26vw)) scale(.89); }
 .hall:has(dialog[open]) .scene-hotspots,
-.hall:has(dialog[open]) .hall-tools {
+.hall:has(dialog[open]) .hud-sound,
+.hall:has(dialog[open]) .notice-bill {
   opacity: 0;
   pointer-events: none;
 }
@@ -984,28 +984,107 @@ body.guild-entering > main {
   }
 }
 
-.notice-plaque {
-  left: 42.8%; top: 28%; padding: 0; border: 0; background: none;
-  font: inherit; color: inherit; box-shadow: none; filter: none;
+.notice-bill {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  left: max(20px, env(safe-area-inset-left));
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(23rem, calc(100% - 132px - env(safe-area-inset-left)));
+  padding: 9px 15px 9px 10px;
+  color: #391e10;
+  text-align: left;
+  background: #f6dfae url("assets/aged-vellum.webp") center / cover;
+  border: 3px double #885525;
+  border-radius: 4px 2px 5px 2px;
+  box-shadow: 0 4px 14px #120600a8, inset 0 0 10px #8044144d;
 }
+.notice-seal {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  aspect-ratio: 1;
+  color: #ffe4a0;
+  background: radial-gradient(circle at 36% 24%, #b5402c, #771913 70%);
+  border-radius: 48% 52% 47% 53%;
+  box-shadow: inset 0 0 0 2px #741b0c, inset 0 0 0 3px #e8995f, 0 2px 3px #47190a70;
+}
+.notice-bill::after, .notice-pages summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border: solid #805028;
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+.notice-caption { min-width: 0; line-height: 1.4; }
+.notice-caption strong { color: #752018; letter-spacing: .1em; font-size: 17px; }
+.notice-count { margin-left: 8px; font-size: 13px; white-space: nowrap; }
+.notice-latest {
+  display: block;
+  margin-top: 2px;
+  font-size: 15px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.notice-latest:empty, .notice-count:empty { display: none; }
 #notices {
-  width: min(32rem, 90vw); max-height: 82dvh; box-sizing: border-box;
-  padding: clamp(1rem, 4vw, 2.4rem); border: 3px double #966d36;
+  width: min(38rem, 92vw); max-height: 82dvh;
+  padding: clamp(1rem, 3vw, 2rem); border: 3px double #966d36;
   color: #332116; background: #ead49e url("assets/aged-vellum.webp") center / cover;
   box-shadow: 0 14px 50px #100904a8;
 }
-#notices[open] { display: flex; flex-direction: column; gap: 1rem; }
-#notices h2 { margin: 0; text-align: center; color: inherit; }
+#notices[open] { display: flex; flex-direction: column; }
+.notice-heading {
+  display: flex; align-items: center; justify-content: space-between;
+  padding-bottom: .5rem; border-bottom: 3px double #94723e;
+}
+#notices h2 { margin: 0; letter-spacing: .12em; color: #652619; }
+.notice-heading button {
+  width: 44px; padding: 0; color: #652619; font: 28px/1 serif;
+  background: transparent; border: 1px solid #94723e; border-radius: 50%;
+}
+#notices :focus-visible { outline: 2px solid #773316; outline-offset: -2px; }
 #notices::backdrop { background: #170f0bd1; }
-.notice-pages { overflow-y: auto; overflow-wrap: anywhere; min-height: 0; }
-.notice-pages details { border-top: 1px solid #94723e; padding: .65rem .25rem; }
-.notice-pages summary { cursor: pointer; font-weight: bold; padding: .35rem 0; }
-.notice-pages time { font-size: .85em; }
+.notice-pages { overflow-y: auto; overflow-wrap: anywhere; min-height: 0; padding-top: .5rem; }
+.notice-pages details + details { border-top: 1px solid #94723e80; }
+.notice-pages summary {
+  display: flex; gap: 12px; align-items: center; cursor: pointer;
+  font-size: 18px; font-weight: bold; padding: .85rem .5rem;
+  list-style: none;
+}
+.notice-pages summary::-webkit-details-marker { display: none; }
+.notice-pages summary span { flex: 1; }
+.notice-pages details[open] summary { color: #792919; }
+.notice-pages details[open] summary::after { transform: rotate(135deg); }
+.notice-pages time { font: 13px/1.5 system-ui, sans-serif; color: #6a4c2b; }
+.notice-pages p { padding: 0 .5rem 1rem; font-size: 17px; line-height: 1.85; }
 .notice-pages p, [data-notice-list] p { white-space: pre-wrap; overflow-wrap: anywhere; }
-#notices button { align-self: flex-end; }
 [data-notice-list] article { margin-top: 1em; padding-top: .7em; border-top: 1px solid #907044; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: no-preference) {
   #notices[open] { animation: notice-unroll .24s ease-out; }
   @keyframes notice-unroll { from { opacity: 0; clip-path: inset(0 0 85%); } to { opacity: 1; clip-path: inset(0); } }
 }
-.notice-plaque:active { transform: translate(-50%, -50%) translateY(1px); }
+@media (max-width: 600px), (max-height: 520px) {
+  .notice-bill {
+    top: max(10px, env(safe-area-inset-top));
+    left: max(10px, env(safe-area-inset-left));
+    max-width: min(20rem, calc(100% - 112px - env(safe-area-inset-left)));
+    padding: 5px 10px 5px 6px; gap: 7px;
+  }
+  .notice-seal { width: 30px; }
+  .notice-caption strong { font-size: 15px; }
+  .notice-latest { font-size: 13px; margin-top: 0; }
+  .notice-pages summary { font-size: 16px; gap: 8px; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .notice-bill { top: 4px; }
+  .notice-caption { display: flex; align-items: center; }
+  .notice-caption strong { white-space: nowrap; }
+  .notice-latest:not(:empty) { margin-left: 10px; }
+}

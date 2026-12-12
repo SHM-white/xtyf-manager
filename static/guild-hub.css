@@ -8,13 +8,16 @@
 
 .guild-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 18px;
 }
 
+@media (max-width: 1260px) {
+  .guild-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 .guild-stat-card {
-  padding: 16px 18px;
+  padding: 14px clamp(10px, 1.1vw, 18px);
   border-radius: 16px;
   border: 1px solid var(--border);
   background: var(--ux-surface, var(--card));
@@ -88,6 +91,7 @@ button.guild-stat-card:hover, button.guild-stat-card:focus-visible {
   margin-bottom: 16px;
 }
 
+.guild-toolbar :is(input[type="search"], select) { padding-inline: 12px; }
 .guild-toolbar input[type="search"] {
   flex: 1 1 220px;
   min-width: 180px;
@@ -192,21 +196,109 @@ button.guild-stat-card:hover, button.guild-stat-card:focus-visible {
   white-space: nowrap;
 }
 
+.guild-roster {
+  min-width: 0;
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
+.guild-roster summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 32px;
+}
+.guild-roster summary span { margin-left: 12px; font-weight: 400; line-height: 1.5; }
+.guild-roster-count { color: var(--muted); }
 .guild-claims-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: 8px;
+  margin-top: 6px;
+  max-height: 290px;
+  overflow-y: auto;
+}
+.guild-claim-row, .guild-claims-toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-}
-
-.guild-claim-chip {
-  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 12px;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+.guild-claim-row {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--card);
   border: 1px solid var(--border);
-  background: var(--ux-surface, var(--card));
+  overflow-wrap: anywhere;
+}
+.guild-claim-row .guild-inline-actions, #guild-user-claims-list .guild-inline-actions {
+  align-items: center;
+}
+.guild-claims-link, .guild-claim-owner {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border: 0;
+  background: none;
+  color: var(--brand-text);
+  font: inherit;
+  font-weight: 550;
+  text-align: start;
+  padding: 4px 0;
+  cursor: pointer;
+}
+.guild-claims-link:hover, .guild-claim-owner:hover { text-decoration: underline; }
+.guild-claim-owner { min-height: 32px; text-underline-offset: 3px; }
+.guild-member-identity {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+#guild-user-claims-dialog, #guild-image-dialog, #guild-cancel-claim-dialog { overflow-wrap: anywhere; }
+#guild-image-note { white-space: pre-wrap; }
+#guild-image-actions:empty { display: none; }
+#guild-image-actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--card);
+  padding-block: 12px 4px;
+  margin-top: 14px;
+  border-top: 1px solid var(--border);
+}
+#guild-image-actions .btn { min-height: 42px; font-size: 14px; padding-inline: 16px; }
+.guild-claims-toolbar { color: var(--muted); margin-bottom: 12px; }
+.guild-claims-toolbar select, [data-notice-filter] { padding: 8px 12px; }
+#guild-user-claims-list {
+  display: grid;
+  gap: 12px;
+  max-height: 58svh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#guild-user-claims-list .guild-history-item { min-width: 0; gap: 10px; }
+#guild-user-claims-list small { color: var(--muted); font-size: 12px; }
+#guild-user-claims-list p { white-space: pre-wrap; margin: 0; font-size: 13px; }
+#guild-claims-feedback:empty { display: none; }
+.guild-inline-actions .guild-cancel-claim {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 35%, var(--border));
+}
+.guild-inline-actions .guild-cancel-claim:hover {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 8%, var(--card));
+}
+#guild-cancel-claim-form p { margin: 0; }
+@media (max-width: 600px) {
+  .guild-claim-row .btn, #guild-user-claims-list .btn { min-height: 40px; }
+  #guild-user-claims-dialog { padding: 16px; }
+  .guild-claims-link, .guild-claim-owner { min-height: 40px; }
+  #guild-image-actions .btn { flex: 1 1 auto; padding-inline: 8px; }
 }
 
 .guild-table {
@@ -229,6 +321,17 @@ button.guild-stat-card:hover, button.guild-stat-card:focus-visible {
 
 .guild-table select {
   min-width: 112px;
+}
+
+#guild-users-body td { vertical-align: middle; }
+#guild-users-body .guild-inline-actions { align-items: center; }
+#guild-users-body .guild-user-more > summary { cursor: pointer; list-style: none; }
+.guild-user-more > summary::after { content: "⌄"; margin-left: 5px; }
+.guild-user-more[open] { flex-basis: 100%; }
+.guild-user-more[open] > summary::after { content: "⌃"; }
+.guild-user-more > div { margin-top: 8px; }
+@media (min-width: 821px) {
+  #guild-users-body td[data-cell="actions"] { width: 180px; min-width: 170px; }
 }
 
 .guild-section-head {
@@ -576,8 +679,194 @@ button.guild-stat-card:hover, button.guild-stat-card:focus-visible {
   }
 }
 
-[data-notice-form] { display: grid; gap: .75rem; }
-[data-notice-form] label { display: grid; gap: .35rem; }
-[data-notice-form] button { justify-self: start; }
-[data-notice-list] article { border-top: 1px solid currentColor; margin-top: 1rem; overflow-wrap: anywhere; }
-[data-notice-list] p { white-space: pre-wrap; }
+[data-notice-admin]:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(340px, 2fr) minmax(0, 3fr);
+  align-items: start;
+  gap: 20px;
+}
+[data-notice-admin] .panel { min-width: 0; margin: 0; }
+.guild-notice-editor { position: sticky; top: 92px; }
+[data-notice-form] { display: grid; gap: 18px; }
+[data-notice-form] label {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 550;
+}
+[data-notice-form] :is(input, textarea) {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  padding: 11px 13px;
+  font: inherit;
+  font-weight: 400;
+  color: var(--text);
+  background: var(--card);
+}
+[data-notice-form] textarea { resize: vertical; min-height: 160px; line-height: 1.7; }
+.guild-notice-actions, .guild-notice-header, .guild-notice-board label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.guild-notice-actions :is(span, small) {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+[data-notice-feedback]:empty { display: none; }
+[data-notice-feedback]:not(:empty) {
+  margin: 16px 0 0;
+  padding: 12px;
+  font-size: 13px;
+  border-radius: 10px;
+  background: var(--surface-inset);
+}
+.guild-notice-board .guild-section-head { align-items: center; margin-bottom: 18px; }
+.guild-notice-board .guild-section-head h2 { margin: 0 !important; }
+.guild-notice-board label { color: var(--muted); font-size: 13px; }
+[data-notice-list] { display: grid; gap: 14px; }
+.guild-notice-item {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  background: var(--surface-inset);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 18px;
+  overflow-wrap: anywhere;
+}
+.guild-notice-header { justify-content: space-between; }
+.guild-notice-header h3 { margin: 0; font-size: 16px; line-height: 1.5; }
+.guild-notice-item p { white-space: pre-wrap; line-height: 1.75; margin: 0; }
+.guild-notice-item[data-state="withdrawn"] {
+  color: var(--muted);
+  background: var(--card);
+  border-style: dashed;
+}
+.guild-notice-item .guild-notice-actions { border-top: 1px solid var(--border); padding-top: 12px; }
+.guild-notice-empty { color: var(--muted); text-align: center; padding: 24px 0; }
+@media (max-width: 1100px) {
+  [data-notice-admin]:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
+  .guild-notice-editor { position: static; }
+}
+@media (max-width: 600px) {
+  [data-notice-admin] .panel { padding: 16px !important; }
+  .guild-notice-item { padding: 14px; }
+  .guild-notice-item .btn { min-height: 40px; }
+  .guild-notice-actions small { flex-basis: 100%; }
+}
+
+/* Dialogs must size their fields to the dialog, independent of the workspace grid. */
+.guild-dialog { box-sizing: border-box; overscroll-behavior: contain; }
+.guild-dialog .form-grid,
+.promotion .form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.guild-dialog .form-grid > *,
+.promotion .form-grid > * { min-width: 0; }
+.guild-dialog .form-grid .span-2 { grid-column: 1 / -1; }
+.guild-dialog .form-grid[hidden] { display: none; }
+.guild-dialog :is(input:not([type="checkbox"]), select, textarea),
+.promotion input:not([type="checkbox"]) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 10px 12px;
+}
+#guild-user-create-dialog { width: min(620px, calc(100vw - 24px)); padding: clamp(16px, 4vw, 26px); }
+#guild-user-create-dialog h2 { font-size: 21px; }
+#guild-user-create-dialog .guild-dialog-head { margin-bottom: 20px; }
+.guild-dialog .guild-dialog-x { min-height: 36px; width: 36px; padding: 0; font-size: 22px; }
+.guild-form-divider { display: flex; gap: 8px; align-items: center; font-weight: 600; margin-top: 4px; }
+.guild-form-divider span { color: var(--muted); font-size: 12px; font-weight: 400; }
+.guild-form-divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+.guild-dialog-actions { flex-wrap: wrap; margin-top: 6px; }
+#guild-user-created { overflow-wrap: anywhere; }
+#guild-user-created input { margin-top: 8px; font: 16px monospace; }
+#guild-generated-help { color: var(--muted); }
+
+.promotion { max-width: 1080px; margin: 0 auto; overflow-wrap: anywhere; }
+.promotion-header, .promotion-actions, .promotion-aside dl > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.promotion-header { margin: 16px 0 24px; }
+.promotion h1 { margin: 0; font-size: clamp(24px, 3vw, 32px); }
+.promotion h2 { font-size: 18px; margin: 0; }
+.promotion .panel { margin: 0; min-width: 0; padding: clamp(18px, 3vw, 28px); }
+.promotion-grid { display: grid; grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr); gap: 20px; }
+.promotion-main form { display: grid; gap: 20px; margin-top: 20px; }
+.promotion-main form > *, .promotion-main fieldset { min-width: 0; }
+.promotion-main fieldset { border: 0; padding: 0; margin: 0; }
+.promotion-main legend { padding: 0; font-weight: 600; margin-bottom: 10px; }
+.promotion small { font-size: 13px; font-weight: 400; color: var(--muted); }
+.promotion-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.promotion .promotion-choice {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  cursor: pointer;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+}
+.promotion-choice:is(:hover, :has(:checked)) { border-color: var(--accent); }
+.promotion-choice:has(:checked) { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.promotion .promotion-choice input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  flex: none;
+  accent-color: var(--accent);
+}
+.promotion-summary, .promotion-alert {
+  padding: 14px 16px;
+  border-radius: 12px;
+  line-height: 1.65;
+  background: var(--surface-inset, rgba(127,127,127,.07));
+}
+.promotion-summary p, .promotion-alert p { margin: 5px 0 0; font-size: 13px; color: var(--muted); }
+.promotion-alert { border: 1px solid #ce882d; background: rgba(222,148,39,.09); color: var(--text); }
+.promotion-alert .promotion-choice { margin-top: 8px; }
+.promotion-actions { justify-content: flex-end; gap: 10px; }
+.promotion-actions button:first-child { margin-right: auto; }
+.promotion-aside dl { display: grid; gap: 12px; margin: 16px 0 0; }
+.promotion-aside dl + h2 { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--border); }
+.promotion-aside dl > div { justify-content: space-between; flex-wrap: nowrap; }
+.promotion-aside dt { color: var(--muted); flex: none; }
+.promotion-aside dd { margin: 0; min-width: 0; text-align: end; font-variant-numeric: tabular-nums; }
+.promotion-total strong { font-size: 23px; color: var(--accent); }
+.promotion .promotion-records, .promotion .promotion-open { margin-top: 20px; scroll-margin-top: 100px; }
+.promotion summary { cursor: pointer; font-weight: 600; }
+.promotion-open article { padding-top: 14px; margin-top: 14px; border-top: 1px solid var(--border); }
+.promotion-open details { margin-top: 10px; }
+.promotion-open form { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; margin-top: 12px; }
+.promotion-open label { flex: 1 1 240px; min-width: 0; }
+.promotion .promotion-result { max-width: 640px; margin: 6vh auto; }
+.promotion-result h1 { margin: 14px 0; }
+.promotion-result a { margin-top: 12px; }
+@media (max-width: 1100px) {
+  .promotion-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .guild-dialog .form-grid, .promotion .form-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .promotion-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .promotion-actions { gap: 8px; }
+  .promotion-actions .btn { padding-inline: 12px; }
+}
+

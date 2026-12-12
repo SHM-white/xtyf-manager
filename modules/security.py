@@ -25,7 +25,8 @@ from modules.audit_retention import cleanup_audit_rows as cleanup_audit_rows  # 
 bp = Blueprint("security", __name__)
 CACHEABLE_UI_ENDPOINTS = {"association.asset", "association.ui_asset", "asset_labels.pdf_resource", "web_vendor"}
 PUBLIC_READ_ENDPOINTS = PUBLIC_ENDPOINTS | CACHEABLE_UI_ENDPOINTS | {"static"}
-PERMISSIONS = {"funds.review": "资金审核", "invoices.manage": "发票管理", "assets.manage": "资产管理"}
+PERMISSIONS = {"funds.review": "资金审核", "invoices.manage": "发票管理", "assets.manage": "资产管理",
+               "guild.manage": "协会管理"}
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 AUDITED_READS = {"funds.export_csv", "invoices.api_export_download", "invoices.api_export_zip"}
 AUDIT_FIELDS = {"id", "ids", "member_id", "record_type", "amount", "invoice_count",
@@ -144,6 +145,8 @@ def permission_is_current(db, member_id, permission, session_version=None):
            "AND (m.role='admin' OR EXISTS (SELECT 1 FROM member_permissions p "
            "WHERE p.member_id=m.id AND p.permission=?))")
     args = [member_id, permission]
+    if permission == 'guild.manage':
+        sql += " AND m.role!='reserve'"
     if session_version is not None:
         sql += ' AND m.session_version=?'
         args.append(session_version)
@@ -246,7 +249,8 @@ def init_security(app):
     app.session_interface = PublicAssetSessionInterface()
     app.register_blueprint(bp)
     app.context_processor(lambda: {"csrf_token": csrf_token,
-                                    "can_manage_invoices": has_permission("invoices.manage")})
+                                    "can_manage_invoices": has_permission("invoices.manage"),
+                                    "can_manage_guild": has_permission("guild.manage")})
 
     @app.before_request
     def protect_request():
@@ -392,8 +396,11 @@ def permissions_get():
         explicit = grants.get(member['id'], [])
         inherited = list(PERMISSIONS) if member['role'] == 'admin' else []
         ready = member['is_active'] and not member['deleted_at'] and not member['must_change_password']
+        effective = set(explicit + inherited) & PERMISSIONS.keys()
+        if member["role"] == "reserve":
+            effective.discard("guild.manage")
         member.update(explicit_permissions=explicit, inherited_permissions=inherited,
-                      permissions=sorted(set(explicit + inherited) & PERMISSIONS.keys()) if ready else [])
+                      permissions=sorted(effective) if ready else [])
     return jsonify(ok=True, permissions=PERMISSIONS, members=members)
 
 
@@ -419,6 +426,9 @@ def permissions_set(member_id):
     if values and (not row["is_active"] or row["deleted_at"] is not None):
         db.rollback()
         return jsonify(ok=False, error="停用或已删除账号只能撤销权限"), 400
+    if "guild.manage" in values and row["role"] == "reserve":
+        db.rollback()
+        return jsonify(ok=False, error="梯队队员不能管理协会"), 400
     if "funds.review" in values and row["role"] not in ("admin", "manager"):
         db.rollback()
         return jsonify(ok=False, error="资金审核人必须具备资金工作区访问角色（超级管理员或项管）"), 400

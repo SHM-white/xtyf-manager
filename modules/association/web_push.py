@@ -18,6 +18,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from flask import current_app, session
 
 from common import get_db
+from modules.security import permission_is_current
 
 from .server import Problem
 
@@ -282,7 +283,7 @@ def mirror_member_mail(member_id, kind, event_key):
 
 
 def mirror_redemption_mail(recipient, order):
-    # The configured recipient can be an external or shared mailbox. Only mirror a unique verified admin.
+    # The configured recipient can be an external or shared mailbox. Only mirror a unique verified guild manager.
     try:
         addresses = getaddresses([recipient])
         if len(addresses) != 1 or not addresses[0][1]:
@@ -293,7 +294,7 @@ def mirror_redemption_mail(recipient, order):
                LIMIT 2""",
             (addresses[0][1],),
         ).fetchall()
-        if len(members) == 1 and members[0]["role"] == "admin":
+        if len(members) == 1 and permission_is_current(get_db(), members[0]["id"], "guild.manage"):
             mirror_member_mail(members[0]["id"], "reward_queue", f'guild-redemption:{order["id"]}:{order["created"]}')
     except (ValueError, sqlite3.Error):
         current_app.logger.warning("兑换邮件的并行推送未能入队")
@@ -352,9 +353,7 @@ def deliver_one(db, settings):
                    (now + 90, job["job_id"]))
     if job["vapid_key"] != settings["public"] or not _allowed_endpoint(job["endpoint"]) or not _active_owner(db, job):
         code = 410
-    elif job["kind"] == "reward_queue" and not get_db().execute(
-        "SELECT 1 FROM members WHERE id=? AND role='admin'", (job["member_id"],),
-    ).fetchone():
+    elif job["kind"] == "reward_queue" and not permission_is_current(get_db(), job["member_id"], "guild.manage"):
         # A role change invalidates this notice but leaves the device subscribed.
         code = 204
     else:

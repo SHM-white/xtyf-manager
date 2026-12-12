@@ -12,7 +12,7 @@
   let redemptionOperation = null;
 
   const MARK_LABELS = { '视': '视觉', '机': '机械', '控': '电控', '宣': '宣传', '硬': '硬件' };
-  const ROLE_LABELS = { member: '成员', reader: '只读', admin: '协会管理员' };
+  const ROLE_LABELS = { member: '成员', reader: '只读' };
   const ACTION_LABELS = { promote: '转为梯队队员', close: '委托结案', publish: '发布', edit: '修改', withdraw: '撤回', restore: '恢复发布', approve: '审核通过', reject: '审核打回', remove: '下架', relist: '重新上架', delete: '删除', cancel: '撤销' };
   const CATEGORY_LABELS = { announcements: '酒馆公告', quests: '委托任务', deliveries: '交付审核', users: '外部用户', rewards: '奖赏柜台', mail: '邮件配置', redemptions: '兑换管理' };
   const REDEMPTION_LABELS = { pending: '待审核', approved: '已通过', cancelled: '已撤销' };
@@ -65,12 +65,31 @@
     const cancel = form.querySelector('[data-cancel-edit]');
     const feedback = panel.querySelector('[role="status"]');
     const list = panel.querySelector('[data-notice-list]');
+    const editorHeading = panel.querySelector('[data-notice-heading]');
+    const filter = panel.querySelector('[data-notice-filter]');
+    const counter = panel.querySelector('[data-notice-count]');
+    function countContent() {
+      counter.textContent = form.elements.content.value.length + ' / 4000';
+    }
+    function filterNotices() {
+      let visible = 0;
+      for (const row of list.querySelectorAll('article')) {
+        row.hidden = filter.value !== 'all' && row.dataset.state !== filter.value;
+        if (!row.hidden) visible++;
+      }
+      const empty = list.querySelector('.guild-notice-empty');
+      if (empty) empty.hidden = visible > 0;
+    }
+    form.elements.content.addEventListener('input', countContent);
+    filter.addEventListener('change', filterNotices);
     let editing = null;
     let revision = 0;
 
     function clearEditor() {
       editing = null;
+      editorHeading.textContent = '新建公告';
       form.reset();
+      countContent();
       submit.textContent = '发布公告';
       cancel.hidden = true;
     }
@@ -81,20 +100,23 @@
       try {
         const {items} = await request();
         if (current !== revision) return;
-        list.textContent = items.length ? '' : '暂无酒馆公告';
+        list.replaceChildren();
         for (const item of items) {
-          const row = document.createElement('article');
-          const heading = document.createElement('h3');
-          const date = document.createElement('small');
-          const content = document.createElement('p');
-          heading.textContent = item.title;
-          date.textContent = new Date(item.published * 1000).toLocaleDateString('zh-CN') + (item.withdrawn ? ' · 已撤下' : '');
-          content.textContent = item.content;
-          row.append(heading, date, content);
+          const row = el('article', 'guild-notice-item');
+          row.dataset.state = item.withdrawn ? 'withdrawn' : 'active';
+          const header = el('div', 'guild-notice-header');
+          header.append(
+            el('h3', '', item.title),
+            el('span', 'guild-badge ' + (item.withdrawn ? 'is-withdrawn' : 'is-active'),
+              item.withdrawn ? '已撤下' : '展示中'),
+          );
+          const footer = el('div', 'guild-notice-actions');
+          footer.append(el('small', '', '发布于 ' + formatTime(item.published)));
+          row.append(header, el('p', '', item.content), footer);
           if (!item.withdrawn) {
             const edit = document.createElement('button');
             edit.type = 'button';
-            edit.className = 'btn';
+            edit.className = 'btn sm';
             edit.textContent = '修改';
             edit.onclick = () => {
               const hasStaleDraft = editing?.id === item.id && editing.revision !== item.revision;
@@ -103,18 +125,20 @@
                 form.elements.title.value = item.title;
                 form.elements.content.value = item.content;
               } else {
-                feedback.textContent = '已选中最新版本，请核对下方公告与草稿后保存。';
+                feedback.textContent = '已选中最新版本，请核对公告与草稿后保存。';
               }
+              countContent();
+              editorHeading.textContent = '编辑公告';
               cancel.hidden = false;
               submit.textContent = '保存修改';
               form.elements.title.focus();
             };
-            row.append(edit);
+            footer.append(edit);
           }
           const action = item.withdrawn ? 'restore' : 'withdraw';
           const toggle = document.createElement('button');
           toggle.type = 'button';
-          toggle.className = 'btn';
+          toggle.className = 'btn sm';
           toggle.textContent = item.withdrawn ? '恢复发布' : '撤下';
           toggle.onclick = async () => {
             if (action === 'withdraw' && !window.confirm(`撤下公告《${item.title}》？撤下后酒馆成员将看不到这条公告，可在此恢复发布。`)) return;
@@ -130,9 +154,11 @@
             }
             finally { toggle.disabled = false; }
           };
-          row.append(toggle);
+          footer.append(toggle);
           list.append(row);
         }
+        list.append(el('p', 'guild-notice-empty', '暂无符合条件的公告。'));
+        filterNotices();
       } catch (error) { feedback.textContent = error.message; }
     }
     form.addEventListener('submit', async event => {
@@ -143,13 +169,14 @@
         const action = editing === null ? 'publish' : 'edit';
         await request({action, id: editing?.id, revision: editing?.revision, title: form.elements.title.value, content: form.elements.content.value});
         clearEditor();
+        if (filter.value === 'withdrawn') filter.value = 'active';
         feedback.textContent = action === 'publish' ? '公告已发布' : '修改已保存';
         await refresh();
       } catch (error) {
         feedback.textContent = error.message;
         if (error.status === 409) {
           await refresh();
-          feedback.textContent += ' 当前草稿已保留；请对照下方最新公告，重新选择修改。';
+          feedback.textContent += ' 当前草稿已保留；请对照最新公告，重新选择修改。';
         }
       }
       finally { form.inert = false; }
@@ -175,6 +202,7 @@
 
   function switchTab(name) {
     activeTab = name;
+    history.replaceState(null, '', '#' + name);
     tabsEl.querySelectorAll('[data-tab]').forEach(btn => {
       const active = btn.dataset.tab === name;
       btn.classList.toggle('is-active', active);
@@ -231,12 +259,79 @@
     }));
   }
 
+  const claimLabels = {taken: '未交付', rejected: '已打回', submitted: '待审核', done: '已完成', closed: '已结案'};
+  const expandedQuests = new Map();
+
+  function claimStatus(claim) {
+    return claim.status === 'taken' && claim.review_status === 'rejected' ? 'rejected' : claim.status;
+  }
+
+  function memberIdentity(user) {
+    return [user?.real_name, user?.student_id && '学号 ' + user.student_id].filter(Boolean).join(' · ');
+  }
+
+  function claimControl(claim, user, title) {
+    const status = claimStatus(claim);
+    const actions = el('div', 'guild-inline-actions');
+    const pending = status === 'submitted' && claim.submission;
+    if (!pending) {
+      const style = {done: 'is-active', rejected: 'is-withdrawn', taken: 'is-pending'};
+      actions.append(el('span', 'guild-badge ' + (style[status] || ''), claimLabels[status]));
+    }
+    if (claim.submission) {
+      const view = el('button', pending ? 'btn sm primary' : 'btn sm', pending ? '待审核 · 查看图片' : '看图');
+      view.type = 'button';
+      view.addEventListener('click', () => openSubmissionPreview(claim.submission));
+      actions.append(view);
+    }
+    if (user && claim.cancellable) {
+      const cancel = el('button', 'btn sm guild-cancel-claim', '取消接取');
+      cancel.type = 'button';
+      cancel.addEventListener('click', () => openClaimCancellation(user, claim, title));
+      actions.append(cancel);
+    }
+    return actions;
+  }
+
+  function questRoster(item) {
+    const roster = el('details', 'guild-roster');
+    roster.open = expandedQuests.get(item.id) ?? (item.pending_count > 0);
+    roster.addEventListener('toggle', () => {
+      if (roster.isConnected) expandedQuests.set(item.id, roster.open);
+    });
+    const summary = el('summary', '', '接取名单 · ' + item.claimed + ' 人');
+    if (item.pending_count) summary.append(el('span', 'guild-badge is-pending', item.pending_count + ' 待审核'));
+    summary.append(el('span', 'guild-roster-count', item.done_count + ' 已完成'));
+    const list = el('div', 'guild-claims-list');
+    list.dataset.quest = item.id;
+    const rank = {submitted: 0, rejected: 1, taken: 2, done: 3};
+    const ordered = [...item.claims].sort((a, b) => rank[claimStatus(a)] - rank[claimStatus(b)]);
+    for (const claim of ordered) {
+      const row = el('div', 'guild-claim-row');
+      const owner = claim.display_name === claim.name ? claim.name : claim.display_name + '（' + claim.name + '）';
+      const user = state.users?.find(u => u.name === claim.name);
+      const name = el('button', 'guild-claim-owner', owner);
+      const identity = memberIdentity(user);
+      if (identity) name.append(el('span', 'guild-member-identity', identity));
+      name.type = 'button';
+      name.title = '查看此人的全部委托';
+      name.setAttribute('aria-haspopup', 'dialog');
+      name.addEventListener('click', () => openUserClaims(user ?? {name: claim.name}, item.id));
+      row.append(name, claimControl(claim, user, item.name));
+      list.append(row);
+    }
+    roster.append(summary, list);
+    return roster;
+  }
+
   function renderQuests() {
     const list = document.getElementById('guild-quests-list');
     const q = (document.getElementById('quest-filter-q').value || '').trim().toLowerCase();
     const statusFilter = document.getElementById('quest-filter-status').value;
     const markFilter = document.getElementById('quest-filter-mark').value;
 
+    const scrollPositions = new Map([...list.querySelectorAll('.guild-claims-list')].map(node =>
+      [node.dataset.quest, node.scrollTop]));
     const filtered = state.quests.filter(item => {
       if (statusFilter && item.status !== statusFilter) return false;
       if (markFilter && item.mark !== markFilter) return false;
@@ -309,34 +404,43 @@
       }
 
       card.append(top, detail, meta);
-      if (item.claims.length) {
-        const claimsWrap = el('div', 'guild-claims-list');
-        for (const c of item.claims) {
-          const stLabel = c.status === 'done'
-            ? '已通过'
-            : c.status === 'submitted'
-              ? '待审核'
-              : (c.review_status === 'rejected' ? '已打回·待重交' : '进行中');
-          const chip = el('span', 'guild-claim-chip',
-            `${c.display_name}（${c.name}）· ${stLabel}`);
-          if (c.submission) {
-            const viewBtn = el('button', 'btn sm', '看图');
-            viewBtn.type = 'button';
-            viewBtn.addEventListener('click', () => openSubmissionPreview(c.submission, item.name, c.display_name, c.note));
-            chip.append(viewBtn);
-          }
-          claimsWrap.append(chip);
-        }
-        card.append(claimsWrap);
-      }
+      if (item.claims.length) card.append(questRoster(item));
       return card;
     }));
+    for (const roster of list.querySelectorAll('.guild-claims-list')) {
+      roster.scrollTop = scrollPositions.get(roster.dataset.quest) || 0;
+    }
   }
 
   function effectiveReviewState(d) {
     if (d.progress_status === 'done' || d.review_status === 'approved') return 'approved';
     if (d.review_status === 'rejected') return 'rejected';
     return 'pending';
+  }
+
+  function reviewButtons(d) {
+    const approve = el('button', 'btn sm primary', '审核通过（发铜币）');
+    const reject = el('button', 'btn sm danger', '打回重交');
+    approve.type = reject.type = 'button';
+    reject.addEventListener('click', () => openRejectDialog(d));
+    approve.addEventListener('click', async () => {
+      const dialog = approve.closest('dialog');
+      approve.disabled = reject.disabled = true;
+      try {
+        const res = await apiJson('/api/guild-hub/deliveries/' + d.submission + '/approve', {});
+        if (dialog && approve.isConnected) dialog.close();
+        await claimChanged('已审核通过「' + d.display_name + '」的交付，发放 ' + res.coins + ' 铜币。');
+      } catch (err) {
+        if (dialog?.open && approve.isConnected) {
+          const error = document.getElementById('guild-image-error');
+          error.hidden = false;
+          error.textContent = err.message;
+        } else setFeedback(err.message, true);
+      } finally {
+        approve.disabled = reject.disabled = false;
+      }
+    });
+    return [approve, reject];
   }
 
   function openRejectDialog(d) {
@@ -359,7 +463,7 @@
       const rState = effectiveReviewState(d);
       if (statusFilter && rState !== statusFilter) return false;
       if (!q) return true;
-      return `${d.quest_name} ${d.user_name} ${d.display_name} ${d.note || ''} ${d.review_note || ''}`.toLowerCase().includes(q);
+      return `${d.quest_name} ${d.user_name} ${d.display_name} ${memberIdentity(d)} ${d.note || ''} ${d.review_note || ''}`.toLowerCase().includes(q);
     });
     document.getElementById('delivery-match-count').textContent = `${filtered.length} 条记录`;
     if (!filtered.length) {
@@ -388,33 +492,14 @@
       if (d.submission) {
         const btn = el('button', 'btn sm', '查看交付图片');
         btn.type = 'button';
-        btn.addEventListener('click', () => openSubmissionPreview(d.submission, d.quest_name, d.display_name, d.note));
+        btn.addEventListener('click', () => openSubmissionPreview(d.submission));
         actions.append(btn);
       }
-      if (rState === 'pending') {
-        const approveBtn = el('button', 'btn sm primary', '审核通过（发铜币）');
-        approveBtn.type = 'button';
-        approveBtn.addEventListener('click', async () => {
-          approveBtn.disabled = true;
-          try {
-            const res = await apiJson(`/api/guild-hub/deliveries/${d.submission}/approve`, {});
-            setFeedback(`已审核通过「${d.display_name}」的交付，发放 ${res.coins} 铜币。`);
-            await refresh();
-          } catch (err) {
-            setFeedback(err.message, true);
-          } finally {
-            approveBtn.disabled = false;
-          }
-        });
-        const rejectBtn = el('button', 'btn sm danger', '打回重交');
-        rejectBtn.type = 'button';
-        rejectBtn.addEventListener('click', () => openRejectDialog(d));
-        actions.append(approveBtn, rejectBtn);
-      }
+      if (rState === 'pending') actions.append(...reviewButtons(d));
       top.append(titleRow, actions);
       const meta = el('div', 'guild-quest-meta');
       meta.append(
-        el('span', '', `交付人：${d.display_name}（${d.user_name}）`),
+        el('span', '', [`交付人：${d.display_name}（${d.user_name}）`, memberIdentity(d)].filter(Boolean).join(' · ')),
         el('span', '', `提交时间：${formatTime(d.submitted_at || d.updated)}`),
       );
       if (d.reviewed_at) {
@@ -500,6 +585,143 @@
     }));
   }
 
+  const claimsDialog = document.getElementById('guild-user-claims-dialog');
+  const claimsFilter = document.getElementById('guild-claims-filter');
+  const claimsFeedback = document.getElementById('guild-claims-feedback');
+  const claimsList = document.getElementById('guild-user-claims-list');
+  let claimsView = null;
+
+  function claimMessage(message, error = false) {
+    claimsFeedback.textContent = message;
+    claimsFeedback.classList.toggle('error', error);
+  }
+
+  async function loadClaims(view) {
+    const {user} = view;
+    const request = ++view.request;
+    const data = await apiJson(user.file_id
+      ? '/api/guild-hub/users/' + user.file_id + '/claims'
+      : '/api/guild-hub/claims?' + new URLSearchParams({owner: user.name}));
+    if (claimsView !== view || request !== view.request) return;
+    if (data.name !== user.name) throw new Error('账号已更名，请刷新用户列表。');
+    view.tasks = data.tasks.sort((a, b) => b.updated - a.updated);
+    if (view.focusQuest) {
+      const index = view.tasks.findIndex(task => task.quest === view.focusQuest);
+      if (index > 0) view.tasks.unshift(...view.tasks.splice(index, 1));
+    }
+    view.closed = data.closed.reverse();
+    document.getElementById('guild-claims-summary').textContent =
+      [memberIdentity(user), '已接取 ' + data.tasks.length + ' 项', '已结案 ' + data.closed.length + ' 项'].filter(Boolean).join(' · ');
+    renderUserClaims();
+  }
+
+  function openUserClaims(user, focusQuest) {
+    const view = {user, focusQuest, tasks: [], closed: [], request: 0};
+    claimsView = view;
+    document.getElementById('guild-user-claims-title').textContent = '接取的委托 · ' + user.name;
+    document.getElementById('guild-claims-summary').textContent = '';
+    claimsFilter.value = '';
+    claimsList.replaceChildren();
+    claimMessage('正在加载委托…');
+    openDialog('guild-user-claims-dialog');
+    loadClaims(view).then(() => {
+      if (claimsView === view) claimMessage('');
+    }).catch(err => {
+      if (claimsView === view) claimMessage(err.message, true);
+    });
+  }
+
+  const cancelDialog = document.getElementById('guild-cancel-claim-dialog');
+  const cancelForm = document.getElementById('guild-cancel-claim-form');
+  const cancelError = document.getElementById('guild-cancel-claim-error');
+  let cancellation = null;
+
+  function openClaimCancellation(user, task, title) {
+    cancellation = {user, task, title};
+    cancelForm.reset();
+    cancelError.hidden = true;
+    document.getElementById('guild-cancel-claim-target').textContent =
+      (user.nickname && user.nickname !== user.name ? user.nickname + '（' + user.name + '）' : user.name)
+      + (memberIdentity(user) ? ' · ' + memberIdentity(user) : '') + ' · #' + task.quest + ' ' + title;
+    cancelDialog.showModal();
+  }
+
+  cancelForm?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const operation = cancellation;
+    if (!operation || cancelForm.inert) return;
+    const {user, task, title} = operation;
+    cancelForm.inert = true;
+    cancelError.hidden = true;
+    try {
+      await apiJson('/api/guild-hub/users/' + user.file_id + '/claims/' + task.quest + '/cancel', {
+        name: user.name, state: task.status + '/' + task.updated,
+        reason: cancelForm.elements.reason.value.trim() || '管理员取消接取',
+      });
+      if (operation === cancellation) cancelDialog.close();
+      await claimChanged('已取消「' + user.name + '」对「' + title + '」的接取，名额已释放。');
+    } catch (err) {
+      if (operation === cancellation && cancelDialog.open) {
+        cancelError.textContent = err.message;
+        cancelError.hidden = false;
+      } else setFeedback(err.message, true);
+      if (err.status === 409) await claimChanged(err.message, true);
+    } finally {
+      cancelForm.inert = false;
+    }
+  });
+
+  async function claimChanged(message, error = false) {
+    const view = claimsDialog?.open ? claimsView : null;
+    const scrollTop = view && claimsList.scrollTop;
+    if (view) claimMessage(message, error);
+    else setFeedback(message, error);
+    try {
+      await Promise.all([refresh(), view && loadClaims(view)]);
+      if (view && claimsView === view) claimsList.scrollTop = scrollTop;
+    } catch (err) {
+      const warning = message + ' 列表更新失败，请刷新后核对。' + err.message;
+      if (view && claimsView === view) claimMessage(warning, true);
+      else setFeedback(warning, true);
+    }
+  }
+
+  function renderUserClaims() {
+    if (!claimsView) return;
+    const {user, tasks, closed} = claimsView;
+    const filter = claimsFilter.value;
+    const rows = [];
+    for (const task of tasks) {
+      if (filter && claimStatus(task) !== filter) continue;
+      const card = el('article', 'guild-history-item');
+      const head = el('div', 'guild-quest-top');
+      const current = task.quest === claimsView.focusQuest;
+      head.append(el('strong', '', (current ? '当前委托 · ' : '') + '#' + task.quest + ' ' + task.name),
+        claimControl(task, user, task.name));
+      const withdrawn = task.quest_status === 'withdrawn' ? ' · 原委托已撤回' : '';
+      card.append(head, el('small', '', task.coins + ' 铜币 · 更新于 ' + formatTime(task.updated) + withdrawn));
+      if (task.note) card.append(el('p', '', '交付：' + task.note));
+      if (task.review_note) card.append(el('p', '', (task.review_status === 'rejected' ? '打回原因：' : '审核：') + task.review_note));
+      rows.push(card);
+    }
+    if (!filter || filter === 'closed') {
+      for (const claim of closed) {
+        const card = el('article', 'guild-history-item');
+        card.append(el('strong', '', '#' + claim.quest + ' ' + claim.title + ' · 已结案'),
+          el('small', '', claim.actor + ' · ' + formatTime(claim.closed)),
+          el('p', '', '结案原因：' + claim.reason));
+        if (claim.note) card.append(el('p', '', '原交付：' + claim.note));
+        if (claim.review_note) card.append(el('p', '', '原审核：' + claim.review_note));
+        rows.push(card);
+      }
+    }
+    claimsList.replaceChildren(...(rows.length ? rows : [el('p', 'ux-note', '暂无符合条件的委托。')]));
+    claimsList.scrollTop = 0;
+  }
+
+  claimsFilter?.addEventListener('change', renderUserClaims);
+  claimsDialog?.addEventListener('close', () => { claimsView = null; });
+
   function renderUsers() {
     const tbody = document.getElementById('guild-users-body');
     if (!tbody || !state.users) return;
@@ -526,7 +748,6 @@
 
     tbody.replaceChildren(...filtered.map(u => {
       const tr = el('tr');
-      const nickLine = [u.nickname, u.real_name, u.student_id ? '***' + u.student_id.slice(-4) : ''].filter(Boolean).join(' / ') || '—';
       const cell = (label, text) => {
         const td = el('td', '', text);
         td.dataset.label = label;
@@ -535,6 +756,7 @@
       const roleCell = el('td');
       roleCell.dataset.label = '角色';
       const roleSelect = el('select');
+      roleSelect.setAttribute('aria-label', u.name + ' 的酒馆角色');
       for (const [val, label] of Object.entries(ROLE_LABELS)) {
         roleSelect.add(new Option(label, val));
       }
@@ -564,11 +786,15 @@
       opsCell.dataset.label = '操作';
       opsCell.dataset.cell = 'actions';
       const ops = el('div', 'guild-inline-actions');
-      const addOp = (label, cls, handler) => {
+      const more = el('details', 'guild-user-more');
+      const toggle = el('summary', 'btn sm', '更多操作');
+      const actions = el('div', 'guild-inline-actions');
+      more.append(toggle, actions);
+      const addOp = (label, cls, handler, parent = actions) => {
         const btn = el('button', `btn sm ${cls}`, label);
         btn.type = 'button';
         btn.addEventListener('click', handler);
-        ops.append(btn);
+        parent.append(btn);
       };
       addOp(u.is_banned ? '解封' : '封禁', u.is_banned ? 'primary' : '', () => {
         if (u.is_banned) {
@@ -578,9 +804,10 @@
         } else {
           openUserAction('ban', u);
         }
-      });
-      if (u.role === 'member' && !u.is_banned) {
-        const promote = el('a', 'btn sm primary', '转为梯队队员');
+      }, u.is_banned ? ops : actions);
+      if (state.permissions.promote && u.role === 'member' && !u.is_banned) {
+        const promote = el('a', 'btn sm primary', '转正');
+        promote.setAttribute('aria-label', '将 ' + u.name + ' 转为梯队队员');
         promote.href = '/guild/promotions/' + u.file_id;
         ops.append(promote);
       }
@@ -588,14 +815,29 @@
       addOp('改邮箱', '', () => openUserAction('email', u));
       addOp('改用户名', '', () => openUserAction('rename', u));
       addOp('彻底删除', 'danger', () => openUserAction('delete', u));
+      ops.append(more);
       opsCell.append(ops);
 
+      const summary = cell('铜币 / 任务', u.balance + ' 铜币');
+      const claims = el('button', 'guild-claims-link', '查看委托 · ' + u.done_count + '/' + u.claimed_count + ' 已完成');
+      claims.type = 'button';
+      claims.addEventListener('click', () => openUserClaims(u));
+      summary.append(claims);
+      const username = cell('用户名', '');
+      const nameButton = el('button', 'guild-claim-owner', u.name);
+      nameButton.type = 'button';
+      nameButton.addEventListener('click', () => openUserClaims(u));
+      username.append(nameButton);
+      const identity = cell('昵称 / 姓名 / 学号');
+      const names = el('div', '', [u.nickname, u.real_name].filter(Boolean).join(' / ') || '—');
+      names.append(el('span', 'guild-member-identity', '学号 ' + (u.student_id || '未登记')));
+      identity.append(names);
       tr.append(
-        cell('用户名', u.name),
-        cell('昵称 / 姓名 / 学号', nickLine),
+        username,
+        identity,
         cell('邮箱', u.email || '未绑定'),
         roleCell,
-        cell('铜币 / 任务', `${u.balance} 铜币 · 领${u.claimed_count}/交${u.done_count}`),
+        summary,
         statusCell,
         opsCell,
       );
@@ -947,22 +1189,42 @@
     }
   }
 
-  async function openSubmissionPreview(sid, title, owner, note) {
-    document.getElementById('guild-image-title').textContent = `交付材料 · ${title}`;
-    document.getElementById('guild-image-meta').textContent = `交付人：${owner}`;
-    document.getElementById('guild-image-note').textContent = `备注：${note || '无'}`;
-    const host = document.getElementById('guild-image-host');
-    host.replaceChildren(el('p', 'ux-note', '正在加载图片…'));
-    openDialog('guild-image-dialog');
+  const imageDialog = document.getElementById('guild-image-dialog');
+  const imageHost = document.getElementById('guild-image-host');
+  const imageActions = document.getElementById('guild-image-actions');
+  let previewRequest = 0;
+
+  function preparePreview(title, meta, note) {
+    document.getElementById('guild-image-title').textContent = title;
+    document.getElementById('guild-image-meta').textContent = meta;
+    document.getElementById('guild-image-note').textContent = note;
+    document.getElementById('guild-image-error').hidden = true;
+    imageHost.replaceChildren();
+    imageActions.replaceChildren();
+  }
+
+  async function openSubmissionPreview(sid) {
+    const requestId = ++previewRequest;
+    preparePreview('交付材料', '', '');
+    imageHost.append(el('p', 'ux-note', '正在加载图片…'));
+    imageDialog.showModal();
     try {
-      const data = await apiJson(`/api/guild-hub/submissions/${sid}`);
+      const {image, delivery: d} = await apiJson('/api/guild-hub/submissions/' + sid);
+      if (requestId !== previewRequest || !imageDialog.open) return;
+      const owner = d.display_name === d.user_name ? d.user_name : d.display_name + '（' + d.user_name + '）';
+      const status = effectiveReviewState(d);
+      const label = {pending: '待审核', approved: '已完成', rejected: '已打回'}[status];
+      preparePreview('交付材料 · ' + d.quest_name, [owner, memberIdentity(d), label, d.coins + ' 铜币'].filter(Boolean).join(' · '),
+        '交付：' + (d.note || '无') + (d.review_note ? '\n审核：' + d.review_note : ''));
       const img = new Image();
-      img.alt = `${owner} 交付图片`;
-      img.src = data.image;
+      img.alt = owner + ' 交付图片';
+      img.src = image;
       await img.decode();
-      host.replaceChildren(img);
+      if (requestId !== previewRequest || !imageDialog.open) return;
+      imageHost.replaceChildren(img);
+      if (status === 'pending') imageActions.append(...reviewButtons(d));
     } catch (err) {
-      host.replaceChildren(el('p', 'error', err.message));
+      if (requestId === previewRequest) imageHost.replaceChildren(el('p', 'error', err.message));
     }
   }
 
@@ -1029,7 +1291,10 @@
   }
 
   document.getElementById('guild-open-publish').addEventListener('click', () => openQuestDialog(null));
-  document.getElementById('guild-refresh').addEventListener('click', () => refresh().catch(err => setFeedback(err.message, true)));
+  document.getElementById('guild-refresh').addEventListener('click', () => {
+    if (activeTab === 'announcements') refreshNotices();
+    refresh().catch(err => setFeedback(err.message, true));
+  });
 
   ['quest-filter-q', 'quest-filter-status', 'quest-filter-mark'].forEach(id => {
     document.getElementById(id).addEventListener('input', () => state && renderQuests());
@@ -1092,41 +1357,74 @@
     const form = event.currentTarget;
     const err = document.getElementById('guild-reject-error');
     err.hidden = true;
+    if (form.inert) return;
     const sid = form.elements.submission_id.value;
+    const request = previewRequest;
+    form.inert = true;
     try {
       const res = await apiJson(`/api/guild-hub/deliveries/${sid}/reject`, { reason: form.elements.reason.value });
       closeDialog('guild-reject-dialog');
-      setFeedback(`已打回该交付并退回待完成。${res.mail_note || ''}`);
-      await refresh();
+      if (request === previewRequest && imageDialog.open) imageDialog.close();
+      await claimChanged('已打回该交付并退回待完成。' + (res.mail_note || ''));
     } catch (e) {
       err.textContent = e.message;
       err.hidden = false;
+    } finally {
+      form.inert = false;
     }
   });
 
+  const createDialog = document.getElementById('guild-user-create-dialog');
+  const created = document.getElementById('guild-user-created');
+  const createForm = document.getElementById('guild-user-create-form');
+  const createTitle = document.getElementById('guild-user-create-title');
+  createDialog?.addEventListener('close', () => {
+    createForm.reset();
+    created.querySelector('input').value = '';
+  });
+  createDialog?.addEventListener('cancel', event => {
+    if (createForm.inert) event.preventDefault();
+  });
   document.getElementById('guild-open-create-user')?.addEventListener('click', () => {
-    const form = document.getElementById('guild-user-create-form');
-    form.reset();
+    createTitle.textContent = '创建外部账号';
+    createForm.hidden = false;
+    created.hidden = true;
     document.getElementById('guild-user-create-error').hidden = true;
     openDialog('guild-user-create-dialog');
   });
 
-  document.getElementById('guild-user-create-form')?.addEventListener('submit', async event => {
+  createForm?.addEventListener('submit', async event => {
     event.preventDefault();
-    const form = event.currentTarget;
+    if (createForm.inert) return;
     const err = document.getElementById('guild-user-create-error');
     err.hidden = true;
-    const payload = Object.fromEntries(new FormData(form));
+    const payload = Object.fromEntries(new FormData(createForm));
+    createForm.inert = true;
+    const close = createDialog.querySelector('.guild-dialog-x');
+    close.disabled = true;
     try {
       const res = await apiJson('/api/guild-hub/users', payload);
-      closeDialog('guild-user-create-dialog');
-      setFeedback(res.generated_password
-        ? `已创建外部账号「${res.username}」，随机初始密码：${res.generated_password}`
-        : `已创建外部账号「${res.username}」。`);
-      await refresh();
+      const message = `已创建外部账号「${res.username}」。`;
+      if (res.generated_password) {
+        createForm.hidden = true;
+        created.hidden = false;
+        createTitle.textContent = '账号已创建';
+        created.querySelector('p').textContent = message;
+        const password = created.querySelector('input');
+        password.value = res.generated_password;
+        password.focus();
+        password.select();
+      } else {
+        closeDialog('guild-user-create-dialog');
+      }
+      setFeedback(message);
+      refresh().catch(e => setFeedback(message + '列表刷新失败，请手动刷新。' + e.message, true));
     } catch (e) {
       err.textContent = e.message;
       err.hidden = false;
+    } finally {
+      createForm.inert = false;
+      close.disabled = false;
     }
   });
 
@@ -1262,5 +1560,17 @@
     if (activeTab === 'redemptions') await loadRedemptions();
   }
 
-  refresh().catch(err => setFeedback(err.message, true));
+  const [tab, query] = location.hash.slice(1).split('?');
+  if (panes.some(pane => pane.dataset.pane === tab)) {
+    const member = new URLSearchParams(query).get('member');
+    if (tab === 'deliveries' && member) {
+      document.getElementById('delivery-filter-q').value = member;
+      document.getElementById('delivery-filter-status').value = 'pending';
+    }
+    switchTab(tab);
+  }
+  const submission = Number(new URLSearchParams(query).get('submission'));
+  refresh().then(() => {
+    if (tab === 'deliveries' && activeTab === tab && submission > 0) return openSubmissionPreview(submission);
+  }).catch(err => setFeedback(err.message, true));
 })();

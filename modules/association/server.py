@@ -25,7 +25,7 @@ from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parent
 VIEWER_ASSETS = {"/static/image-viewer.js", "/static/image-viewer.css"}
-ROLES = ("admin", "member", "reader")
+ROLES = ("member", "reader")
 
 
 class Problem(Exception):
@@ -38,7 +38,14 @@ def password_hash(password, salt):
     return hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=16384, r=8, p=1).hex()
 
 
+def external_role(role):
+    # Legacy external admin rows never confer internal privileges.
+    return "reader" if role == "reader" else "member"
+
+
 def new_user(db, name, password, role, *, email="", real_name="", student_id="", nickname=None):
+    if role not in ROLES:
+        raise Problem(400, "外部账号只能是成员或只读")
     salt = secrets.token_hex(16)
     now = int(time.time())
     clean_email = (email or "").strip().lower() or None
@@ -219,11 +226,11 @@ def initialize(directory):
         db.execute("BEGIN IMMEDIATE")
         if not any(col[1] == "revision" for col in db.execute("PRAGMA table_info(announcements)")):
             db.execute("ALTER TABLE announcements ADD COLUMN revision INTEGER NOT NULL DEFAULT 0")
+        if not any(col[1] == "email_verified" for col in db.execute("PRAGMA table_info(users)")):
+            db.execute("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0")
         rewards.migrate_settled_coins(db)
-        if not db.execute("SELECT 1 FROM users LIMIT 1").fetchone():
-            password = secrets.token_urlsafe(18)
-            new_user(db, "admin", password, "admin")
-            (directory / "admin-login.txt").write_text("admin\n" + password + "\n", encoding="utf-8")
+        # Management is granted to internal member IDs only. Preserve external history.
+        db.execute("UPDATE users SET role='member' WHERE role='admin'")
     return database
 
 
@@ -358,7 +365,7 @@ class Handler(BaseHTTPRequestHandler):
             token = secrets.token_urlsafe(32)
             db.execute("INSERT INTO sessions VALUES(?,?,?)", (token, name, now + 86400))
             self.cookie = f"guild={token}; Path=/; HttpOnly; SameSite=Strict"
-            return {"name": name, "role": user["role"]}
+            return {"name": name, "role": external_role(user["role"])}
         user = db.execute("""SELECT u.name, u.role, u.is_banned FROM sessions s JOIN users u ON u.name=s.name
                              WHERE s.token=? AND s.expires>?""", (token, now)).fetchone()
         if not user or user["is_banned"]:
@@ -375,6 +382,8 @@ class Handler(BaseHTTPRequestHandler):
 
 def member_action(db, path, body, name, role, *, actor_id=None, actor_display=None, review_rewards=False):
     now = int(time.time())
+    if actor_id is None:
+        role = external_role(role)
     actor_label = actor_display or name
     if path == "/api/announcements" and body is None:
         return {"items": [dict(row) for row in db.execute(
@@ -431,13 +440,14 @@ def member_action(db, path, body, name, role, *, actor_id=None, actor_display=No
                 (real_name, student_id, now, name),
             )
         profile = db.execute("SELECT nickname,real_name,student_id,bio FROM profiles WHERE name=?", (name,)).fetchone()
-        user_row = db.execute("SELECT COALESCE(email,'') AS email, real_name, student_id FROM users WHERE name=?", (name,)).fetchone()
+        user_row = db.execute("SELECT COALESCE(email,'') AS email, email_verified, real_name, student_id FROM users WHERE name=?", (name,)).fetchone()
         result = {
             "nickname": (profile["nickname"] if profile and profile["nickname"] else name),
             "real_name": (profile["real_name"] if profile and profile["real_name"] else (user_row["real_name"] if user_row else "")),
             "student_id": (profile["student_id"] if profile and profile["student_id"] else (user_row["student_id"] if user_row else "")),
             "bio": (profile["bio"] if profile else ""),
             "email": (user_row["email"] if user_row else ""),
+            "email_verified": bool(user_row and user_row["email_verified"]),
         }
         result.update(name=name, role=role, balance=rewards.balance(db, name))
         result["tasks"] = [dict(r) for r in db.execute("""
@@ -511,7 +521,7 @@ def member_action(db, path, body, name, role, *, actor_id=None, actor_display=No
     if role != "admin":
         raise Problem(403, "需要管理员权限")
     if path == "/api/admin" and body is None:
-        return {"users": [dict(r) for r in db.execute("SELECT name,role FROM users ORDER BY name")],
+        return {"users": [dict(r) for r in db.execute("SELECT name,role FROM users WHERE name NOT IN (SELECT owner FROM guild_promotions) ORDER BY name")],
                 "quests": [dict(r) for r in db.execute("SELECT id,name,capacity FROM quests ORDER BY id DESC")],
                 "progress": [dict(r) for r in db.execute("""SELECT p.*, s.id AS submission, s.note FROM progress p
                     LEFT JOIN submissions s ON s.quest=p.quest AND s.name=p.name ORDER BY p.updated DESC""")]}
@@ -562,9 +572,6 @@ def member_action(db, path, body, name, role, *, actor_id=None, actor_display=No
                 raise Problem(400, "密码至少需要 8 个字符")
             new_user(db,target,password,new_role)
         else:
-            admins = [r[0] for r in db.execute("SELECT name FROM users WHERE role='admin'")]
-            if admins == [target] and new_role != "admin":
-                raise Problem(409, "请先设置另一位管理员")
             if not db.execute("UPDATE users SET role=? WHERE name=?", (new_role,target)).rowcount:
                 raise Problem(404, "账号不存在")
         return {}
@@ -578,8 +585,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     server.database = initialize(args.data)
-    server.files = {ROOT / f for f in ("index.html","tavern.js","tavern.css","admin.html","admin.js","guild.js","rewards.html","rewards.js","profile.html","profile.js")}
+    server.files = {ROOT / f for f in ("index.html","tavern.js","tavern.css","guild.js","rewards.html","rewards.js","profile.html","profile.js")}
     server.files.update(f.resolve() for f in (ROOT / "assets").iterdir() if f.is_file() and not f.is_symlink())
-    print(f"http://127.0.0.1:{server.server_port}   |   admin-login.txt: {args.data.resolve()}", flush=True)
+    print(f"http://127.0.0.1:{server.server_port}", flush=True)
     threading.Thread(target=rewards.notify_loop, args=(server.database,), daemon=True).start()
     server.serve_forever()

@@ -1,6 +1,7 @@
 """Durable guild identity and the guild half of an internal membership transfer."""
 import json
 import secrets
+import time
 from contextlib import closing
 from common import get_db
 from . import server
@@ -27,6 +28,50 @@ CREATE TABLE IF NOT EXISTS guild_closed_claims(
     note TEXT, review_note TEXT, image BLOB, mime TEXT, original TEXT NOT NULL, id INTEGER PRIMARY KEY
 );
 """
+
+
+def can_cancel(claim):
+    return claim["status"] == "taken" and claim["review_status"] in (None, "rejected")
+
+
+def claim_history(db, user):
+    tasks = [dict(r) for r in db.execute("""SELECT p.quest,q.name,q.status AS quest_status,COALESCE(p.awarded_coins,q.coins) AS coins,p.status,p.updated,s.id AS submission,
+        s.note,s.review_note,s.review_status,s.submitted_at,s.reviewed_at,s.reviewed_by_name,length(s.image)>0 AS has_image
+        FROM progress p JOIN quests q ON q.id=p.quest LEFT JOIN submissions s ON s.quest=p.quest AND s.name=p.name
+        WHERE p.name=? ORDER BY p.quest""", (user["name"],))]
+    closed = [dict(r) for r in db.execute("""SELECT id,quest,title,former_status,reason,actor,closed,note,review_note,original,
+        length(image)>0 AS has_image FROM guild_closed_claims WHERE file_id=? ORDER BY id""", (user["id"],))]
+    for task in tasks:
+        task["cancellable"] = can_cancel(task)
+    for claim in closed:
+        claim["original"] = json.loads(claim["original"])
+    return tasks, closed
+
+
+def close_claim(db, user, quest, actor, reason, expected):
+    """Called under the guild write lock by both user management and promotion."""
+    row = db.execute("""SELECT p.status,p.updated,q.name,s.note,s.review_note,s.image,s.mime,s.id,
+        s.submitted_at,s.reviewed_at,s.review_status,s.reviewed_by_id,s.reviewed_by_name FROM progress p
+        JOIN quests q ON q.id=p.quest LEFT JOIN submissions s ON s.name=p.name AND s.quest=p.quest
+        WHERE p.name=? AND p.quest=?""", (user["name"], quest)).fetchone()
+    if not row or expected != f"{row['status']}/{row['updated']}":
+        raise server.Problem(409, "委托状态已变化，请重新核对")
+    if not can_cancel(row):
+        raise server.Problem(409, "仅可取消未交付或已打回的委托，待审核和已完成的委托不能取消")
+    db.execute("""INSERT INTO guild_closed_claims(file_id,quest,title,former_status,reason,actor,closed,
+                  note,review_note,image,mime,original) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+               (user["id"], quest, row["name"], row["status"], reason, actor["name"], int(time.time()),
+                row["note"], row["review_note"], row["image"], row["mime"],
+                json.dumps({k: row[k] for k in ("id", "updated", "submitted_at", "reviewed_at", "review_status",
+                                                "reviewed_by_id", "reviewed_by_name")}, ensure_ascii=False)))
+    for table in ("submissions", "progress"):
+        db.execute(f"DELETE FROM {table} WHERE quest=? AND name=?", (quest, user["name"]))
+    server.record_audit(db, "deliveries", "close", user["name"], actor["id"], actor["name"],
+                        dict(file_id=user["id"], quest=quest, reason=reason))
+    server.record_quest_history(db, quest, "close", actor["id"], actor["name"],
+                                "管理员取消接取，释放一个名额",
+                                {"status": row["status"], "review_status": row["review_status"]},
+                                {"status": "closed"})
 
 
 def apply_receipt(db, receipt):

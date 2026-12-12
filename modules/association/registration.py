@@ -256,6 +256,8 @@ def register(db, body, problem, new_user, *, dev_bypass=False):
         if failure:
             return failure
     new_user(db, username, password, "member", email=email, real_name=real_name, student_id=student_id, nickname=nickname)
+    if not dev_bypass:
+        db.execute("UPDATE users SET email_verified=1 WHERE name=?", (username,))
     return {"name": username}
 
 
@@ -314,10 +316,10 @@ def send_email_change_code(database, username, raw_email, problem, *, manager_se
             config = rewards.effective_mail_config(db, manager_settings, dev_bypass=dev_bypass)
             if not config:
                 raise problem(503, "邮箱验证服务尚未配置，请先在主系统配置邮件服务或设置协会覆盖配置")
-            user = db.execute("SELECT name, email, is_banned FROM users WHERE name=?", (username,)).fetchone()
+            user = db.execute("SELECT name, email, email_verified, is_banned FROM users WHERE name=?", (username,)).fetchone()
             if not user or user["is_banned"]:
                 raise problem(401, "请先登录")
-            if (user["email"] or "").strip().lower() == new_email:
+            if user["email_verified"] and (user["email"] or "").strip().lower() == new_email:
                 raise problem(400, "新邮箱与当前绑定邮箱相同")
             existing = db.execute("SELECT name FROM users WHERE lower(email)=lower(?)", (new_email,)).fetchone()
             if existing and existing["name"] != username:
@@ -348,10 +350,10 @@ def send_email_change_code(database, username, raw_email, problem, *, manager_se
             db.execute("BEGIN IMMEDIATE")
             if manager_email_taken and manager_email_taken(new_email):
                 raise problem(409, "该邮箱已绑定内部账号")
-            user = db.execute("SELECT name, email, is_banned FROM users WHERE name=?", (username,)).fetchone()
+            user = db.execute("SELECT name, email, email_verified, is_banned FROM users WHERE name=?", (username,)).fetchone()
             if not user or user["is_banned"]:
                 raise problem(401, "请先登录")
-            if (user["email"] or "").strip().lower() == new_email:
+            if user["email_verified"] and (user["email"] or "").strip().lower() == new_email:
                 raise problem(400, "新邮箱与当前绑定邮箱相同")
             existing = db.execute("SELECT name FROM users WHERE lower(email)=lower(?)", (new_email,)).fetchone()
             if existing and existing["name"] != username:
@@ -374,11 +376,11 @@ def confirm_email_change(db, username, raw_email, code, problem, *, dev_bypass=F
     new_email = normalize_email(raw_email, problem)
     if manager_email_taken and manager_email_taken(new_email):
         raise problem(409, "该邮箱已绑定内部账号")
-    user = db.execute("SELECT name, email, is_banned FROM users WHERE name=?", (username,)).fetchone()
+    user = db.execute("SELECT name, email, email_verified, is_banned FROM users WHERE name=?", (username,)).fetchone()
     if not user or user["is_banned"]:
         raise problem(401, "请先登录")
     old_email = (user["email"] or "").strip().lower()
-    if old_email == new_email:
+    if user["email_verified"] and old_email == new_email:
         raise problem(400, "新邮箱与当前绑定邮箱相同")
     existing = db.execute("SELECT name FROM users WHERE lower(email)=lower(?)", (new_email,)).fetchone()
     if existing and existing["name"] != username:
@@ -388,7 +390,8 @@ def confirm_email_change(db, username, raw_email, code, problem, *, dev_bypass=F
         if failure:
             return failure
     now = int(time.time())
-    db.execute("UPDATE users SET email=?, updated_at=? WHERE name=?", (new_email, now, username))
+    db.execute("UPDATE users SET email=?, email_verified=?, updated_at=? WHERE name=?",
+               (new_email, int(not dev_bypass), now, username))
     db.execute("DELETE FROM email_change_codes WHERE username=? OR email=?", (username, new_email))
     db.execute("DELETE FROM password_reset_codes WHERE username=? OR email=?", (username, old_email))
     db.execute("DELETE FROM registration_codes WHERE email=?", (new_email,))

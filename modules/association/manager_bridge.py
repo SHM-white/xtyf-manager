@@ -16,12 +16,12 @@ from flask import (
 )
 from common import DB_PATH, current_user, get_db
 from modules import email_api, password_recovery
+from modules.security import has_permission
 from modules.asset_cache import digest, file_version, pinned, send_public_bytes, send_public_file
 from . import promotion_storage, registration, rewards, server, web_push
 
 bp = Blueprint("association", __name__, url_prefix="/association")
 PAGES = {"index.html", "admin.html", "profile.html", "rewards.html"}
-ADMIN_ONLY_OPERATIONS = {"admin/announcements", "create-user", "role", "rewards/mail", "rewards/add", "rewards/stock", "rewards/remove"}
 ASSET_REFERENCE = re.compile(r"""(?P<quote>["'])(?P<url>assets/(?P<name>[A-Za-z0-9_.-]+))(?P=quote)""")
 
 
@@ -124,7 +124,7 @@ def verify_local_credentials(identifier, password):
         row = server.find_user_by_identifier(db, identifier)
         if not row or not hmac.compare_digest(row["hash"], server.password_hash(password, row["salt"])):
             return None
-        return {"name": row["name"], "role": row["role"], "is_banned": bool(row["is_banned"])}
+        return {"name": row["name"], "role": server.external_role(row["role"]), "is_banned": bool(row["is_banned"])}
 
 
 def login_local(identifier, password):
@@ -145,7 +145,7 @@ def login_local(identifier, password):
         db.execute("INSERT INTO sessions VALUES(?,?,?)", (token, name, int(time.time()) + 86400))
     session.clear()
     session["guild_token"] = token
-    return {"ok": True, "name": name, "role": row["role"], "account_type": "external"}
+    return {"ok": True, "name": name, "role": server.external_role(row["role"]), "account_type": "external"}
 
 
 def has_valid_local_session():
@@ -166,9 +166,10 @@ def principal(db):
     if manager:
         if manager["must_change_password"]:
             raise server.Problem(403, "请先修改 Manager 初始密码")
+        role = "admin" if has_permission("guild.manage", manager) else "member"
         row = db.execute("SELECT owner FROM manager_identities WHERE member_id=?", (manager["id"],)).fetchone()
         if row:
-            return row[0], "admin"
+            return row[0], role
         owner = f"Manager#{manager['id']}"
         while db.execute("SELECT 1 FROM users WHERE name=? UNION ALL SELECT 1 FROM manager_identities WHERE owner=?", (owner, owner)).fetchone():
             owner += "-" + secrets.token_hex(3)
@@ -177,13 +178,13 @@ def principal(db):
             "INSERT INTO profiles(name,nickname,real_name,student_id,bio) VALUES(?,?,?,'','')",
             (owner, manager["name"], manager["name"]),
         )
-        return owner, "admin"
+        return owner, role
     token = session.get("guild_token")
     row = db.execute("""SELECT u.name,u.role,u.is_banned FROM sessions s JOIN users u ON u.name=s.name
                         WHERE s.token=? AND s.expires>?""", (token, int(time.time()))).fetchone()
     if not row or row["is_banned"] or manager_identifier(row["name"]):
         raise server.Problem(401, "请先登录")
-    return row["name"], row["role"]
+    return row["name"], server.external_role(row["role"])
 
 
 def _versioned_source(file):
@@ -200,11 +201,13 @@ def page(file="index.html"):
     if file not in PAGES:
         abort(404)
     manager = current_user()
+    if file == "admin.html":
+        if not manager or not has_permission("guild.manage", manager):
+            abort(403)
+        return redirect(url_for("guild_hub.index"))
     if manager:
         if manager["must_change_password"]:
             return redirect(url_for("account"))
-        if file == "admin.html":
-            return redirect(url_for("guild_hub.index"))
     elif not has_valid_local_session():
         destination = request.path
         view = request.args.get("view")
@@ -230,7 +233,6 @@ def page(file="index.html"):
 @bp.get("/tavern.css", defaults={"file": "tavern.css"})
 @bp.get("/guild.js", defaults={"file": "guild.js"})
 @bp.get("/tavern.js", defaults={"file": "tavern.js"})
-@bp.get("/admin.js", defaults={"file": "admin.js"})
 @bp.get("/profile.js", defaults={"file": "profile.js"})
 @bp.get("/rewards.js", defaults={"file": "rewards.js"})
 def ui_asset(file):
@@ -368,18 +370,13 @@ def api(operation):
                     name=name,
                     role=role,
                     account_type="internal" if manager else "external",
-                    hub_url=url_for("guild_hub.index") if manager else None,
+                    hub_url=url_for("guild_hub.index") if manager and role == "admin" else None,
                 )
-            if body is not None and operation == "promotion-proof":
-                if manager or role != "member":
-                    raise server.Problem(403, "仅普通外部成员可确认本人身份")
-                from .promotions import issue_proof
-                return jsonify(code=issue_proof(db, name))
+            if operation in ("create-user", "role") and role != "admin":
+                raise server.Problem(403, "需要内部协会管理权限")
             if body is not None and operation == "role" and isinstance(body.get("name"), str):
                 if db.execute("SELECT 1 FROM guild_promotions WHERE owner=?", (body["name"],)).fetchone():
                     raise server.Problem(409, "该成员已转正")
-            if manager and manager["role"] != "admin" and operation in ADMIN_ONLY_OPERATIONS:
-                raise server.Problem(403, "无权限，仅内部管理员可操作")
             if body is not None and operation == "create-user" and role == "admin":
                 target = server.validate_username(body.get("name"))
                 if manager_identifier(target) or db.execute("SELECT 1 FROM manager_identities WHERE owner=?", (target,)).fetchone():
@@ -421,7 +418,6 @@ def api(operation):
                     result["closed_claims"] = [dict(r) for r in db.execute(
                         """SELECT c.title,c.reason FROM guild_closed_claims c JOIN guild_files f ON f.id=c.file_id
                            WHERE f.username=? ORDER BY c.id""", (name,))]
-                    result["email_verified"] = bool(result.get("email"))
                     result["account_url"] = None
     if isinstance(result, server.Problem):
         raise result

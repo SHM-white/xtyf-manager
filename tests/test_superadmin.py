@@ -23,7 +23,7 @@ class SuperadminTests(unittest.TestCase):
             self.assertEqual(get_db().execute('SELECT count(*) FROM member_permissions WHERE member_id=?', (self.mid,)).fetchone()[0], 0)
         boot = self.client.get('/api/client/bootstrap').get_json()
         self.assertEqual(boot['role_names']['admin'], '超级管理员')
-        for key in ('review_funds', 'manage_invoices', 'manage_assets', 'manage_security'):
+        for key in ('review_funds', 'manage_invoices', 'manage_assets', 'manage_security', 'manage_guild'):
             self.assertTrue(boot['permissions'][key], key)
         listed = next(m for m in self.owner.get('/api/admin/permissions').get_json()['members'] if m['id'] == self.mid)
         self.assertEqual(set(listed['permissions']), set(PERMISSIONS))

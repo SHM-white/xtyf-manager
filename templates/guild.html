@@ -5,7 +5,7 @@
   <div>
     <p class="ux-eyebrow">TEAM / GUILD</p>
     <h1>冒险家协会</h1>
-    <p>统一发布、修改与撤回酒馆委托；{% if me.role == 'admin' %}管理员可集中管理外部冒险家账号、奖赏柜台与邮件服务。{% else %}所有内部成员均可管理委托并查阅操作记录。{% endif %}</p>
+    <p>管理酒馆委托、交付审核、公告、外部账号和奖赏兑换。</p>
   </div>
   <div class="ux-page-actions">
     <button class="btn primary" id="guild-open-publish" type="button">+ 发布委托</button>
@@ -22,7 +22,7 @@
   <button class="guild-tab is-active" type="button" role="tab" aria-selected="true" data-tab="quests">委托任务</button>
   <button class="guild-tab" type="button" role="tab" aria-selected="false" data-tab="deliveries" id="guild-tab-deliveries">交付审核</button>
   <button class="guild-tab" type="button" role="tab" aria-selected="false" data-tab="logs">操作日志</button>
-  {% if me.role == 'admin' %}
+  {% if can_manage_guild %}
   <button class="guild-tab" type="button" role="tab" aria-selected="false" data-tab="announcements">酒馆公告</button>
   <button class="guild-tab" type="button" role="tab" aria-selected="false" data-tab="users">外部用户管理</button>
   <button class="guild-tab" type="button" role="tab" aria-selected="false" data-tab="rewards">奖赏与邮件</button>
@@ -30,16 +30,35 @@
   {% endif %}
 </nav>
 
-{% if me.role == 'admin' %}
-<section class="panel guild-pane" data-pane="announcements" role="tabpanel" data-notice-admin hidden><h2>酒馆公告</h2>
-      <form data-notice-form>
-        <label>公告标题<input name="title" maxlength="80" required></label>
-        <label>公告正文<textarea name="content" maxlength="4000" rows="4" required></textarea></label>
-        <button class="btn primary" type="submit">发布公告</button>
+{% if can_manage_guild %}
+<section class="guild-pane" data-pane="announcements" role="tabpanel" data-notice-admin hidden>
+  <div class="panel guild-notice-editor">
+    <h2 data-notice-heading>新建公告</h2>
+    <form data-notice-form>
+      <label>公告标题<input name="title" maxlength="80" required placeholder="用一句话概括公告内容"></label>
+      <label>公告正文<textarea name="content" maxlength="4000" rows="7" required placeholder="填写需要告知酒馆成员的事项"></textarea></label>
+      <div class="guild-notice-actions">
+        <span data-notice-count>0 / 4000</span>
         <button class="btn" data-cancel-edit type="button" hidden>取消修改</button>
-      </form>
-      <p data-notice-feedback role="status"></p>
-      <div data-notice-list></div></section>
+        <button class="btn primary" type="submit">发布公告</button>
+      </div>
+    </form>
+    <p data-notice-feedback role="status"></p>
+  </div>
+  <div class="panel guild-notice-board">
+    <div class="guild-section-head">
+      <h2>酒馆公告</h2>
+      <label>状态
+        <select data-notice-filter>
+          <option value="all">全部公告</option>
+          <option value="active">展示中</option>
+          <option value="withdrawn">已撤下</option>
+        </select>
+      </label>
+    </div>
+    <div data-notice-list></div>
+  </div>
+</section>
 {% endif %}
 
 <section class="panel guild-pane" data-pane="quests" role="tabpanel">
@@ -69,7 +88,7 @@
 
 <section class="panel guild-pane" data-pane="deliveries" role="tabpanel" hidden>
   <div class="guild-toolbar">
-    <input type="search" id="delivery-filter-q" placeholder="搜索委托名、交付成员或备注">
+    <input type="search" id="delivery-filter-q" placeholder="搜索委托名、交付成员、学号或备注">
     <label class="toolbar-field"><span>审核状态</span>
       <select id="delivery-filter-status">
         <option value="">全部</option>
@@ -93,7 +112,7 @@
         <option value="deliveries">交付审核</option>
         <option value="users">外部用户</option>
         <option value="rewards">奖赏柜台</option>
-        {% if me.role == 'admin' %}<option value="redemptions">兑换管理</option>{% endif %}
+        {% if can_manage_guild %}<option value="redemptions">兑换管理</option>{% endif %}
         <option value="mail">邮件配置</option>
       </select>
     </label>
@@ -114,12 +133,12 @@
   </div>
 </section>
 
-{% if me.role == 'admin' %}
+{% if can_manage_guild %}
 <section class="panel guild-pane" data-pane="users" role="tabpanel" hidden>
   <div class="guild-section-head">
     <div>
       <h2>外部冒险家账号管理</h2>
-      <p class="ux-note">外部账号与内部成员完全隔离。可对外部账号执行封禁/解封、重置密码、修改邮箱、级联修改用户名或彻底删除全部关联数据。</p>
+      <p class="ux-note">外部账号仅有成员和只读两种角色。{% if me.role == 'admin' %}正常成员转正后保留原密码、铜币和酒馆记录。{% endif %}</p>
     </div>
     <button class="btn primary" id="guild-open-create-user" type="button">+ 创建外部账号</button>
   </div>
@@ -325,6 +344,8 @@
   <p id="guild-image-meta" class="ux-note"></p>
   <p id="guild-image-note"></p>
   <div id="guild-image-host" class="guild-image-host"></div>
+  <p id="guild-image-error" class="error" role="alert" hidden></p>
+  <div id="guild-image-actions" class="guild-dialog-actions"></div>
 </dialog>
 
 <dialog id="guild-reject-dialog" class="guild-dialog" aria-labelledby="guild-reject-title">
@@ -346,32 +367,77 @@
   </form>
 </dialog>
 
-{% if me.role == 'admin' %}
+{% if can_manage_guild %}
+<dialog id="guild-cancel-claim-dialog" class="guild-dialog" aria-labelledby="guild-cancel-claim-title">
+  <div class="guild-dialog-head">
+    <h2 id="guild-cancel-claim-title">取消接取</h2>
+    <button class="btn" type="button" data-close-dialog="guild-cancel-claim-dialog">关闭</button>
+  </div>
+  <form id="guild-cancel-claim-form" class="form-grid">
+    <strong class="span-2" id="guild-cancel-claim-target"></strong>
+    <p class="span-2 ux-note">只取消这名成员的接取，释放一个名额，不发放铜币。已有交付和打回记录会保留。</p>
+    <label class="span-2">取消原因（选填）
+      <input name="reason" maxlength="300" placeholder="会显示在成员的结案记录中">
+    </label>
+    <p class="span-2 error" id="guild-cancel-claim-error" role="alert" hidden></p>
+    <div class="span-2 guild-dialog-actions">
+      <button class="btn" type="button" data-close-dialog="guild-cancel-claim-dialog">返回</button>
+      <button class="btn danger" type="submit">确认取消接取</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="guild-user-claims-dialog" class="guild-dialog guild-dialog-wide" aria-labelledby="guild-user-claims-title">
+  <div class="guild-dialog-head">
+    <h2 id="guild-user-claims-title">接取的委托</h2>
+    <button class="btn" type="button" data-close-dialog="guild-user-claims-dialog">关闭</button>
+  </div>
+  <div class="guild-claims-toolbar">
+    <span id="guild-claims-summary"></span>
+    <select id="guild-claims-filter" aria-label="接取状态">
+      <option value="">全部状态</option>
+      <option value="taken">未交付</option>
+      <option value="rejected">已打回</option>
+      <option value="submitted">待审核</option>
+      <option value="done">已完成</option>
+      <option value="closed">已结案</option>
+    </select>
+  </div>
+  <p id="guild-claims-feedback" role="status"></p>
+  <div id="guild-user-claims-list"></div>
+</dialog>
+
 <dialog id="guild-user-create-dialog" class="guild-dialog" aria-labelledby="guild-user-create-title">
   <div class="guild-dialog-head">
-    <h2 id="guild-user-create-title">创建外部冒险家账号</h2>
-    <button class="btn" type="button" data-close-dialog="guild-user-create-dialog">关闭</button>
+    <h2 id="guild-user-create-title">创建外部账号</h2>
+    <button class="btn guild-dialog-x" type="button" data-close-dialog="guild-user-create-dialog" aria-label="关闭">×</button>
   </div>
-  <form id="guild-user-create-form" class="form-grid">
-    <label>用户名（2–48 位，不含空格与 @）<input name="username" minlength="2" maxlength="48" required></label>
-    <label>角色
+  <form id="guild-user-create-form" class="form-grid" autocomplete="off">
+    <label>用户名<input name="username" minlength="2" maxlength="48" placeholder="2–48 位，不含空格和 @" required autofocus></label>
+    <label>酒馆角色
       <select name="role">
         <option value="member">成员</option>
         <option value="reader">只读</option>
-        <option value="admin">协会管理员</option>
       </select>
     </label>
-    <label>邮箱（可选，支持邮箱登录与找回密码）<input name="email" type="email" maxlength="254"></label>
-    <label>昵称（可选，默认同用户名）<input name="nickname" maxlength="48"></label>
-    <label>姓名（可选）<input name="real_name" maxlength="48"></label>
-    <label>学号（可选）<input name="student_id" maxlength="32"></label>
-    <label class="span-2">初始密码（留空自动生成）<input name="password" type="password" minlength="8" maxlength="256" autocomplete="new-password"></label>
+    <label class="span-2">初始密码<input name="password" type="password" minlength="8" maxlength="256" placeholder="至少 8 位，留空自动生成" autocomplete="new-password"></label>
+    <div class="guild-form-divider span-2">个人资料 <span>选填</span></div>
+    <label>姓名<input name="real_name" maxlength="48" placeholder="转正时自动带入"></label>
+    <label>学号<input name="student_id" maxlength="32" placeholder="不含空格"></label>
+    <label>昵称<input name="nickname" maxlength="48" placeholder="默认使用用户名"></label>
+    <label>邮箱<input name="email" type="email" maxlength="254" placeholder="用于登录和找回密码"></label>
     <p id="guild-user-create-error" class="error span-2" role="alert" hidden></p>
     <div class="span-2 guild-dialog-actions">
       <button class="btn" type="button" data-close-dialog="guild-user-create-dialog">取消</button>
       <button class="btn primary" type="submit">创建账号</button>
     </div>
   </form>
+  <div id="guild-user-created" hidden>
+    <p role="status"></p>
+    <label>随机初始密码<input readonly autocomplete="off" aria-describedby="guild-generated-help"></label>
+    <p id="guild-generated-help">请复制并私下交给本人，关闭后无法再次查看。</p>
+    <div class="guild-dialog-actions"><button class="btn primary" type="button" data-close-dialog="guild-user-create-dialog">完成</button></div>
+  </div>
 </dialog>
 
 <dialog id="guild-user-action-dialog" class="guild-dialog" aria-labelledby="guild-user-action-title">

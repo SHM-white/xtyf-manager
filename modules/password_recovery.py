@@ -7,7 +7,8 @@ from datetime import datetime
 from time import time as epoch_now
 
 from flask import Blueprint, current_app, g, jsonify, request
-from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.security import generate_password_hash
+from modules.member_passwords import check_member_password
 
 from common import get_db
 from modules.client_address import client_address
@@ -163,7 +164,7 @@ def confirm_reset(body=None):
             )
             db.commit()
             return jsonify(ok=False, error=INVALID), 400
-        if check_password_hash(member["password_hash"], password):
+        if check_member_password(member["password_hash"], password):
             db.rollback()
             return jsonify(ok=False, error="新密码不能与当前密码相同"), 400
         db.execute(

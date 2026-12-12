@@ -10,8 +10,8 @@ test('promotion draft survives fresh forms, isolates identities and expires', ()
   function page(operator, file, promotionMode='candidate') {
     const handlers = {};
     const group = {value:'7', checked:false};
-    const elements = Object.fromEntries(['name','username','method','evidence'].map(k=>[k,{value:''}]));
-    const form = {elements, reset(){for (const f of Object.values(elements)) f.value=''; group.checked=false;},
+    const elements = Object.fromEntries(['name','username'].map(k=>[k,{value:''}]));
+    const form = {dataset:{},elements, reset(){for (const f of Object.values(elements)) f.value=''; group.checked=false;},
       querySelectorAll:()=>[group], addEventListener:(k,v)=>handlers[k]=v};
     const panel = {dataset:{operator,file,promotionMode},querySelector:s=>s==='[data-promotion-input]' ?
       (promotionMode==='candidate' ? form : null) : {addEventListener:(_,v)=>handlers.discard=v}};
@@ -22,7 +22,6 @@ test('promotion draft survives fresh forms, isolates identities and expires', ()
   for (const [key,field] of Object.entries(first.elements)) field.value=key+'测试';
   first.group.checked=true;
   first.handlers.submit();
-  page('1','2','preview');
   assert.deepEqual(page('1','2').elements, first.elements);
   assert.equal(page('1','2').group.checked,true);
   assert.equal(page('9','2').elements.name.value,'');
@@ -34,5 +33,5 @@ test('promotion draft survives fresh forms, isolates identities and expires', ()
   assert.equal(store.size,0);
   first.handlers.input();
   now+=600001;
-  assert.equal(page('1','2').elements.evidence.value,'');
+  assert.equal(page('1','2').elements.username.value,'');
 });

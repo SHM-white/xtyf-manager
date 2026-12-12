@@ -26,7 +26,8 @@ from datetime import datetime, timedelta
 
 from flask import (Flask, Response, g, jsonify, redirect, render_template,
                    request, session, url_for)
-from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.security import generate_password_hash
+from modules.member_passwords import check_member_password
 
 # ---- 本项目的公共模块与子模块（子模块的蓝图注册见下方 app.register_blueprint）----
 from common import (BASE_DIR, DB_PATH, current_user, get_db, login_required,
@@ -558,7 +559,11 @@ def authenticate_login(data, *, allow_association=False):
     wait = _login_gate(db, keys, now)
     if wait:
         return _retry_login(wait)
-    if row is not None and valid_password(password) and check_password_hash(row["password_hash"], password):
+    if row is not None and valid_password(password) and check_member_password(row["password_hash"], password):
+        # Upgrade the inherited raw-salt scrypt hash once the owner signs in.
+        if row["password_hash"].startswith("guild-scrypt$"):
+            db.execute("UPDATE members SET password_hash=? WHERE id=? AND password_hash=?",
+                       (generate_password_hash(password), row["id"], row["password_hash"]))
         db.execute("DELETE FROM login_attempts WHERE attempt_key=?", (keys[0],))
         db.commit()
         association.revoke_local_session()
@@ -785,9 +790,9 @@ def api_password():
         return jsonify(ok=False, error="新密码必须为 8 至 1024 位"), 400
     db = get_db()
     row = db.execute("SELECT password_hash FROM members WHERE id = ?", (user["id"],)).fetchone()
-    if row is None or not check_password_hash(row["password_hash"], old_password):
+    if row is None or not check_member_password(row["password_hash"], old_password):
         return jsonify(ok=False, error="原密码错误"), 400
-    if check_password_hash(row["password_hash"], new_password):
+    if check_member_password(row["password_hash"], new_password):
         return jsonify(ok=False, error="新密码不能与当前密码相同"), 400
     db.execute("UPDATE members SET password_hash = ?, must_change_password=0, session_version = session_version + 1 WHERE id = ?",
                (generate_password_hash(new_password), user["id"]))

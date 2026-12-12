@@ -381,6 +381,34 @@ var InvoiceJobs={
   names:{scan_dups:'查重',organize:'整理文件',refresh:'刷新 PDF 金额',delete_dups:'删除重复'},
   states:{queued:'排队中',running:'执行中',done:'已完成',error:'失败',interrupted:'执行中断'},
   monitor:null,
+  jobs:[],
+  previewCount:3,
+  expanded:false,
+  render:function(jobs,emptyText='暂无后台任务'){
+    this.jobs=jobs;
+    const list=document.getElementById('invoiceJobsList');
+    const toggle=document.getElementById('invoiceJobsToggle');
+    const extra=Math.max(0,jobs.length-this.previewCount);
+    toggle.hidden=!extra;
+    toggle.setAttribute('aria-expanded',String(this.expanded));
+    toggle.textContent=this.expanded?'收起记录':'展开其余 '+extra+' 条';
+    if(!jobs.length){
+      list.textContent=emptyText;
+      return;
+    }
+    const visible=this.expanded?jobs:jobs.slice(0,this.previewCount);
+    const html=visible.map(job=>{
+      const active=job.status==='queued'||job.status==='running';
+      const date=new Date(job.created_at*1000).toLocaleString();
+      const message=job.message && job.message!=='完成' ? '<small>'+escHtml(job.message)+'</small>' : '';
+      return '<div class="invoice-job-row" data-status="'+escHtml(job.status)+'">'+
+        '<div class="invoice-job-info"><strong>'+escHtml(this.names[job.type]||job.type)+'</strong>'+
+        '<span class="invoice-job-state">'+escHtml(this.states[job.status]||job.status)+' · '+Number(job.progress)+'%</span>'+
+        '<small>'+escHtml(job.actor_name)+' · '+escHtml(date)+'</small>'+message+'</div>'+
+        '<button type="button" class="btn-sm" data-job-id="'+escHtml(job.id)+'">查看'+(active?'进度':'结果')+'</button></div>';
+    }).join('');
+    if(list.innerHTML!==html)list.innerHTML=html;
+  },
   resetButtons:function(){
     var organize=document.getElementById('organizeBtn'),refresh=document.getElementById('refreshBtn');
     if(organize){organize.disabled=false;organize.textContent='整理文件'}
@@ -391,16 +419,10 @@ var InvoiceJobs={
     if(!InvoiceJobs.monitor)InvoiceJobs.monitor=InvoiceJobPolling.create({
       fetch:(url,options)=>BusinessUI.fetch(url,options),
       enabled:()=>!document.hidden&&navigator.onLine!==false,
-      onList:function(jobs){
-      document.getElementById('invoiceJobsList').innerHTML=jobs.length?jobs.map(function(job){
-        var date=new Date(job.created_at*1000).toLocaleString();
-        return '<div class="invoice-job-row" data-status="'+escHtml(job.status)+'"><div class="invoice-job-info"><strong>'+escHtml(InvoiceJobs.names[job.type]||job.type)+'</strong> · '+escHtml(InvoiceJobs.states[job.status]||job.status)+' · '+Number(job.progress)+'%<small>'+escHtml(job.message)+'</small><small>'+escHtml(job.actor_name)+' · '+escHtml(date)+'</small></div><button type="button" class="btn-sm" data-job-id="'+escHtml(job.id)+'">查看'+(['queued','running'].includes(job.status)?'进度':'结果')+'</button></div>';
-      }).join(''):'暂无后台任务';
-      document.querySelectorAll('#invoiceJobsList [data-job-id]').forEach(function(button){button.addEventListener('click',function(){InvoiceJobs.view(button.dataset.jobId)})});
-      },
+      onList:jobs=>InvoiceJobs.render(jobs),
       onResult:(id,data,callback)=>InvoiceJobs.finish(id,data,callback),
-      onError:error=>{document.getElementById('invoiceJobsList').textContent=error.message+'，稍后自动重试';},
-      onAuth:()=>{document.getElementById('invoiceJobsList').textContent='请重新登录并确认财务权限后刷新页面';InvoiceJobs.resetButtons();}
+      onError:error=>InvoiceJobs.render([],error.message+'，稍后自动重试'),
+      onAuth:()=>{InvoiceJobs.render([],'请重新登录并确认财务权限后刷新页面');InvoiceJobs.resetButtons();}
     });
     return InvoiceJobs.monitor.refresh();
   },
@@ -625,7 +647,18 @@ if (activeInvoiceView) {
 syncInvoiceSortControls();
 bindInvoiceTable();
 loadStats().then(function(){loadInvoices()});
-if(INVOICE_ALL_VIEW)InvoiceJobs.load();
+if(INVOICE_ALL_VIEW){
+  document.getElementById('invoiceJobsToggle').addEventListener('click',()=>{
+    InvoiceJobs.expanded=!InvoiceJobs.expanded;
+    InvoiceJobs.render(InvoiceJobs.jobs);
+    document.getElementById('invoiceJobsList').scrollTop=0;
+  });
+  document.getElementById('invoiceJobsList').addEventListener('click',event=>{
+    const button=event.target.closest('[data-job-id]');
+    if(button)InvoiceJobs.view(button.dataset.jobId);
+  });
+  InvoiceJobs.load();
+}
 document.addEventListener('visibilitychange',()=>InvoiceJobs.monitor?.sync());
 window.addEventListener('offline',()=>InvoiceJobs.monitor?.sync());
 window.addEventListener('online',()=>InvoiceJobs.monitor?.sync());
@@ -694,28 +727,35 @@ document.getElementById('invoice-upload-next').addEventListener('click', event =
   }
   location.assign('/funds/');
 });
+let billingFeedbackTimer;
 document.getElementById('invoice-copy-billing').addEventListener('click', async () => {
   const fields = [...document.querySelectorAll('#invoice-billing-info dt')];
   const text = fields.map(field => field.textContent+'：'+field.nextElementSibling.textContent).join('\n')+
     '\n请将发票备注留空。';
   const feedback = document.getElementById('invoice-copy-feedback');
+  clearTimeout(billingFeedbackTimer);
   try {
     await navigator.clipboard.writeText(text);
-    feedback.textContent = '已复制开票信息';
   } catch {
-    const range = document.createRange();
-    range.selectNodeContents(document.getElementById('invoice-billing-info'));
-    const selection = window.getSelection();
-    selection.removeAllRanges();
-    selection.addRange(range);
     const copyBuffer = document.createElement('textarea');
     copyBuffer.value = text;
     document.body.append(copyBuffer);
     copyBuffer.select();
-    if (document.execCommand('copy')) feedback.textContent = '已复制开票信息';
-    else feedback.textContent = '已选中开票信息，请手动复制';
+    let copied = false;
+    try { copied = document.execCommand('copy'); } catch {}
     copyBuffer.remove();
-    selection.removeAllRanges();
-    if (feedback.textContent.startsWith('已选中')) selection.addRange(range);
+    if (!copied) {
+      const info = document.getElementById('invoice-billing-info');
+      info.closest('details').open = true;
+      const range = document.createRange();
+      range.selectNodeContents(info);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      feedback.textContent = '已选中开票信息，请手动复制';
+      return;
+    }
   }
+  feedback.textContent = '已复制开票信息';
+  billingFeedbackTimer = setTimeout(() => { feedback.textContent = ''; }, 3000);
 });

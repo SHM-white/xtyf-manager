@@ -9,7 +9,7 @@ function mountAdmin(page) {
     previewRequest++;
     imageArea.replaceChildren();
   });
-  const roles = { admin: '管理员', member: '成员', reader: '只读' };
+  const roles = { member: '成员', reader: '只读' };
 
   function element(tag, text) {
     const node = document.createElement(tag);

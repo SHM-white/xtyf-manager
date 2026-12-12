@@ -42,20 +42,28 @@
 <p id="invoice-snapshot-status" role="status" aria-live="polite" hidden></p>
 <div class="stats-grid" id="statsGrid"></div>
 
-<details class="invoice-jobs">
-  <summary>开票信息</summary>
-  <dl id="invoice-billing-info">
-    <dt>单位名称</dt><dd>南京航空航天大学</dd>
-    <dt>抬头类型</dt><dd>企业</dd>
-    <dt>纳税人识别号</dt><dd>12100000466006826U</dd>
-    <dt>地址、电话</dt><dd>江苏省南京市御道街 29 号 025-84896065</dd>
-    <dt>开户行及账号</dt><dd>交通银行南京御道街支行 320006639010149000354</dd>
-    <dt>开票代码</dt><dd>4BQ5AN</dd>
-  </dl>
-  <p>请让商家将发票备注留空。个人报销单张发票不得超过 500 元。</p>
-  <button type="button" id="invoice-copy-billing">复制开票信息</button>
+<section class="invoice-jobs invoice-billing">
+  <details>
+    <summary>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21zM9 8h6m-6 5h6"/></svg>
+      开票信息
+    </summary>
+    <dl id="invoice-billing-info">
+      <div><dt>单位名称</dt><dd>南京航空航天大学</dd></div>
+      <div><dt>抬头类型</dt><dd>企业</dd></div>
+      <div><dt>纳税人识别号</dt><dd>12100000466006826U</dd></div>
+      <div><dt>地址、电话</dt><dd>江苏省南京市御道街 29 号 <span>025-84896065</span></dd></div>
+      <div><dt>开户行及账号</dt><dd>交通银行南京御道街支行 <span>320006639010149000354</span></dd></div>
+      <div><dt>开票代码</dt><dd><strong>4BQ5AN</strong></dd></div>
+    </dl>
+    <p>请让商家将发票备注留空。个人报销单张发票不得超过 <strong>500 元</strong>。</p>
+  </details>
+  <button type="button" id="invoice-copy-billing" class="btn">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg>
+    复制开票信息
+  </button>
   <span id="invoice-copy-feedback" role="status"></span>
-</details>
+</section>
 <div id="invoice-upload-next" class="invoice-jobs" hidden>
   <p id="invoice-upload-next-status" role="status"></p>
   <button type="button" data-invoice-transfer="new">用这些发票申请报销</button>
@@ -70,9 +78,13 @@
 <input type="file" id="fileInput" accept=".pdf" multiple style="display:none" onchange="handleFiles(this.files)">
 
 {% if is_finance %}
-<section class="invoice-jobs finance-only" aria-labelledby="invoiceJobsTitle">
-<div class="invoice-jobs-head"><h2 id="invoiceJobsTitle">后台任务</h2><button type="button" onclick="InvoiceJobs.load()">刷新任务</button></div>
-<p>显示最近 30 项任务。关闭页面后仍会执行，可随时回来查看进度和结果。</p>
+<section class="invoice-jobs invoice-history finance-only" aria-labelledby="invoiceJobsTitle">
+<div class="invoice-jobs-head">
+  <h2 id="invoiceJobsTitle">后台任务</h2>
+  <button type="button" id="invoiceJobsToggle" aria-expanded="false" aria-controls="invoiceJobsList" hidden>展开更多</button>
+  <button type="button" onclick="InvoiceJobs.load()">刷新任务</button>
+</div>
+<p>关闭页面后任务仍会执行。排队和执行中的任务优先显示。</p>
 <div id="invoiceJobsList" aria-live="polite">正在加载任务…</div>
 </section>
 {% endif %}

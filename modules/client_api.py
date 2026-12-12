@@ -55,6 +55,7 @@ def create_client_blueprint(authenticate, statuses, priorities):
                 "review_funds": review,
                 "manage_invoices": invoices,
                 "manage_mail": admin,
+                "manage_guild": bool(business_access and has_permission("guild.manage", user)),
                 "manage_security": admin,
                 "manage_assets": bool(business_access and (manager or has_permission("assets.manage", user))),
             },

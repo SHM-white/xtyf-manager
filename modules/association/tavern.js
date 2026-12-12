@@ -27,17 +27,18 @@ function mountHall(page, signal) {
   ];
   const notices = page.querySelector('#notices');
   const pages = notices.querySelector('.notice-pages');
+  const noticeButton = page.querySelector('[data-read-notices]');
+  const noticeCount = noticeButton.querySelector('.notice-count');
+  const noticeLatest = noticeButton.querySelector('.notice-latest');
   let noticeRequest = 0;
-  let noticeOpener;
-  page.querySelectorAll('[data-read-notices]').forEach(button => button.addEventListener('click', async () => {
-    noticeOpener = button;
+  async function loadNotices() {
     const request = ++noticeRequest;
-    pages.textContent = '正在读取公告…';
-    notices.showModal();
-    notices.querySelector('h2').focus();
     try {
       const {items} = offline ? {items: []} : await guildRequest('announcements');
-      if (request !== noticeRequest || !notices.open) return;
+      if (request !== noticeRequest || signal.aborted || !signedIn) return;
+      noticeCount.textContent = items.length ? items.length + ' 则' : '';
+      noticeLatest.textContent = items[0]?.title || '';
+      if (!notices.open) return;
       pages.textContent = items.length ? '' : '暂无酒馆公告';
       for (const item of items) {
         const entry = document.createElement('details');
@@ -45,21 +46,28 @@ function mountHall(page, signal) {
         const date = document.createElement('time');
         const body = document.createElement('p');
         const published = new Date(item.published * 1000);
-        title.textContent = item.title;
+        const headline = document.createElement('span');
+        headline.textContent = item.title;
         date.dateTime = published.toISOString();
         date.textContent = published.toLocaleDateString('zh-CN');
         body.textContent = item.content;
         entry.open = !pages.childElementCount;
-        entry.append(title, date, body);
+        title.append(headline, date);
+        entry.append(title, body);
         pages.append(entry);
       }
     } catch (problem) {
-      if (request === noticeRequest) pages.textContent = problem.message;
+      if (request === noticeRequest && notices.open) pages.textContent = problem.message;
     }
-  }));
+  }
+  noticeButton.addEventListener('click', () => {
+    pages.textContent = '正在读取公告…';
+    notices.showModal();
+    loadNotices();
+  });
   notices.querySelector('button').addEventListener('click', () => notices.close());
   bindBackdropDismiss(notices, () => true, () => notices.close());
-  notices.addEventListener('close', () => { noticeRequest++; noticeOpener?.focus(); });
+  notices.addEventListener('close', () => noticeButton.focus({preventScroll: true}));
   const board = page.querySelector('#board');
   const showInstall = window.XTYFPWA?.mountGuildInstallHint(board.querySelector('[data-guild-install]'), signal);
   let boardLift = null;
@@ -516,6 +524,11 @@ function mountHall(page, signal) {
     if (location.hash !== route) history.replaceState(null, '', route);
     login.hidden = signedIn || integratedGuild;
     hall.hidden = !signedIn;
+    if (signedIn) loadNotices();
+    else {
+      noticeCount.textContent = '';
+      noticeLatest.textContent = '';
+    }
     syncTavernChrome();
     document.title = (signedIn ? '酒馆吧台' : '登录') + ' · 巡天御风冒险家协会';
     if (moveFocus) (signedIn ? page.querySelector('#hall-title') : account).focus();

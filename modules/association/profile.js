@@ -25,7 +25,6 @@ function mountProfile(page, signal) {
 
   function render(data) {
     profile = data;
-    page.querySelector('#promotion-proof').hidden = data.account_type !== 'external' || data.role !== 'member';
     page.querySelector('#display-name').textContent = data.nickname;
     const kindLabel = data.account_type === 'internal' ? ' · 内部成员' : '';
     page.querySelector('#identity').textContent = `账号 ${data.name} · ${roles[data.role] || data.role}${kindLabel}`;
@@ -54,7 +53,9 @@ function mountProfile(page, signal) {
       emailHint.textContent = '开发调试模式已开启：可点击「发送换绑验证码」在下方回显调试验证码，也可留空直接确认换绑。';
       managerAccountLink.hidden = true;
     } else {
-      emailHint.textContent = '向新邮箱发送 6 位验证码并确认后完成换绑，换绑后可使用新邮箱登录和找回密码。';
+      emailHint.textContent = data.email && !data.email_verified
+        ? '填写当前邮箱并接收验证码即可验证，也可填写新邮箱完成换绑。'
+        : '向新邮箱发送 6 位验证码并确认后完成换绑，换绑后可使用新邮箱登录和找回密码。';
       managerAccountLink.hidden = true;
     }
 
@@ -78,6 +79,7 @@ function mountProfile(page, signal) {
     if (open) {
       toggleEdit(false, false);
       emailForm.reset();
+      if (!profile.email_verified && profile.email) emailForm.elements.email.value = profile.email;
       emailStatus.textContent = '';
       emailStatus.classList.remove('is-error');
       emailForm.elements.email.focus();
@@ -105,13 +107,6 @@ function mountProfile(page, signal) {
     notice.textContent = problem.message;
     if (problem.status === 401) content.hidden = true;
   }
-
-  page.querySelector('#promotion-proof').addEventListener('click', async () => {
-    try {
-      const result = await guildRequest('promotion-proof', {});
-      page.querySelector('#promotion-code').textContent = '请将本人确认码交给办理转正的超级管理员：' + result.code + '（请在 10 分钟内使用）';
-    } catch (problem) { failed(problem); }
-  });
 
   edit.addEventListener('click', () => toggleEdit(form.hidden));
   editEmail.addEventListener('click', () => toggleEmail(emailForm.hidden));

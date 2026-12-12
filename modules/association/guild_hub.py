@@ -10,7 +10,8 @@ from email.headerregistry import Address
 
 from flask import Blueprint, current_app, jsonify, render_template, request
 
-from common import ROLE_NAMES, current_user, get_db, login_required
+from common import ROLE_NAMES, current_user, error_response, get_db, login_required
+from modules.security import has_permission
 from modules import mail_service
 from . import manager_bridge, promotion_storage, registration, rewards, server, web_push
 
@@ -35,11 +36,11 @@ def _json_body():
     return body
 
 
-def _require_internal_admin():
-    user = current_user()
-    if not user or user["role"] != "admin":
-        raise server.Problem(403, "仅内部超级管理员可执行此操作")
-    return user
+@bp.before_request
+@login_required
+def require_guild_manager():
+    if not has_permission("guild.manage"):
+        return error_response(403, "需要内部协会管理权限")
 
 
 def _quest_snapshot(row):
@@ -94,7 +95,6 @@ def _check_email_available_everywhere(db, email, *, exclude_user=None):
 
 
 @bp.get("/guild")
-@login_required
 def index():
     return render_template("guild.html", me=current_user(), page="guild", role_names=ROLE_NAMES)
 
@@ -103,7 +103,7 @@ def _audit_logs(db, is_admin, limit, *, category="", query="", before=None):
     conditions = []
     args = []
     if not is_admin:
-        conditions.append("category!='redemptions' AND action NOT IN ('promote','close')")
+        conditions.append("action!='promote'")
     if category:
         conditions.append("category=?")
         args.append(category)
@@ -126,7 +126,6 @@ def _audit_logs(db, is_admin, limit, *, category="", query="", before=None):
 
 
 @bp.get("/api/guild-hub/logs")
-@login_required
 def audit_logs():
     before = request.args.get("before")
     if before is not None:
@@ -141,8 +140,22 @@ def audit_logs():
     return jsonify(items=rows[:page_size], next_before=rows[page_size-1]["id"] if len(rows)>page_size else None)
 
 
+DELIVERY_QUERY = """
+SELECT s.id AS submission, p.quest AS quest_id, q.name AS quest_name,
+       q.mark AS quest_mark, COALESCE(p.awarded_coins,q.coins) AS coins, q.status AS quest_status,
+       p.name AS user_name, COALESCE(NULLIF(pr.nickname,''), p.name) AS display_name,
+       COALESCE(u.email,'') AS user_email, u.real_name, u.student_id,
+       p.status AS progress_status, p.updated,
+       s.note, s.submitted_at, s.review_status, s.review_note,
+       s.reviewed_by_name, s.reviewed_at
+FROM submissions s
+JOIN progress p ON p.quest = s.quest AND p.name = s.name
+JOIN quests q ON q.id = s.quest
+LEFT JOIN profiles pr ON pr.name = s.name
+LEFT JOIN users u ON u.name = s.name"""
+
+
 @bp.get("/api/guild-hub/overview")
-@login_required
 def overview():
     user = current_user()
     is_admin = user["role"] == "admin"
@@ -151,7 +164,7 @@ def overview():
         claim_rows = db.execute(
             """SELECT p.quest, p.name, COALESCE(NULLIF(pr.nickname,''), p.name) AS display_name,
                       p.status, p.updated, s.id AS submission, s.note,
-                      COALESCE(s.review_status,'') AS review_status,
+                      s.review_status,
                       COALESCE(s.review_note,'') AS review_note
                FROM progress p
                LEFT JOIN profiles pr ON pr.name = p.name
@@ -160,7 +173,9 @@ def overview():
         ).fetchall()
         claims_by_quest = {}
         for row in claim_rows:
-            claims_by_quest.setdefault(row["quest"], []).append(dict(row))
+            claim = dict(row)
+            claim["cancellable"] = promotion_storage.can_cancel(row)
+            claims_by_quest.setdefault(row["quest"], []).append(claim)
 
         quests = []
         active_count = 0
@@ -183,26 +198,9 @@ def overview():
             else:
                 active_count += 1
 
-        deliveries = [
-            dict(r)
-            for r in db.execute(
-                """SELECT s.id AS submission, p.quest AS quest_id, q.name AS quest_name,
-                          q.mark AS quest_mark, COALESCE(p.awarded_coins,q.coins) AS coins, q.status AS quest_status,
-                          p.name AS user_name, COALESCE(NULLIF(pr.nickname,''), p.name) AS display_name,
-                          COALESCE(u.email,'') AS user_email,
-                          p.status AS progress_status, p.updated,
-                          s.note, s.submitted_at, s.review_status, s.review_note,
-                          s.reviewed_by_name, s.reviewed_at
-                   FROM submissions s
-                   JOIN progress p ON p.quest = s.quest AND p.name = s.name
-                   JOIN quests q ON q.id = s.quest
-                   LEFT JOIN profiles pr ON pr.name = s.name
-                   LEFT JOIN users u ON u.name = s.name
-                   ORDER BY CASE WHEN p.status='submitted' THEN 0 ELSE 1 END,
-                            COALESCE(NULLIF(s.submitted_at,0), p.updated) DESC,
-                            s.id DESC"""
-            )
-        ]
+        deliveries = [dict(r) for r in db.execute(DELIVERY_QUERY + """
+            ORDER BY CASE WHEN p.status='submitted' THEN 0 ELSE 1 END,
+                     COALESCE(NULLIF(s.submitted_at,0), p.updated) DESC, s.id DESC""")]
 
         logs = _audit_logs(db, is_admin, 120)
 
@@ -216,9 +214,10 @@ def overview():
             "ok": True,
             "permissions": {
                 "manage_quests": True,
-                "manage_users": is_admin,
-                "manage_rewards": is_admin,
-                "manage_mail": is_admin,
+                "manage_users": True,
+                "manage_rewards": True,
+                "manage_mail": True,
+                "promote": is_admin,
             },
             "stats": {
                 "active_quests": active_count,
@@ -235,66 +234,64 @@ def overview():
             "logs": logs,
         }
 
-        if is_admin:
-            user_rows = db.execute(
-                """SELECT f.id AS file_id, u.name, u.role, COALESCE(u.email,'') AS email, u.real_name, u.student_id,
-                          u.is_banned, u.banned_reason, u.banned_at, u.created_at, u.updated_at,
-                          COALESCE(pr.nickname,'') AS nickname, COALESCE(pr.bio,'') AS bio,
-                          (SELECT COUNT(*) FROM progress p WHERE p.name=u.name) AS claimed_count,
-                          (SELECT COUNT(*) FROM progress p WHERE p.name=u.name AND p.status='done') AS done_count,
-                          (SELECT COUNT(*) FROM redemptions d WHERE d.member=u.name) AS redemption_count
-                   FROM users u JOIN guild_files f ON f.username=u.name
-                   LEFT JOIN profiles pr ON pr.name = u.name
-                   WHERE u.name NOT IN (SELECT owner FROM guild_promotions) AND u.name NOT IN (SELECT owner FROM manager_identities)
-                   ORDER BY u.is_banned ASC, u.created_at DESC, u.name ASC"""
-            ).fetchall()
-            payload["users"] = [
-                dict(r, is_banned=bool(r["is_banned"]), balance=rewards.balance(db, r["name"]))
-                for r in user_rows
-            ]
-            payload["rewards"] = [
-                dict(r) for r in db.execute("""SELECT r.id, r.title, r.price, r.stock, r.active, r.revision, r.photo_revision,
-                    EXISTS(SELECT 1 FROM redemptions d WHERE d.reward=r.id) AS has_redemptions
-                    FROM rewards r ORDER BY r.active DESC, r.id DESC""")
-            ]
-            payload["redemptions"] = [
-                dict(r)
-                for r in db.execute(
-                    """SELECT d.id, d.member, r.title, d.cost, d.created, d.mail
-                       FROM redemptions d JOIN rewards r ON r.id=d.reward
-                       ORDER BY d.id DESC LIMIT 100"""
-                )
-            ]
-            mgr_mail = current_app.config.get("MAIL_SETTINGS") or {}
-            dev_bypass = bool(current_app.config.get("DEV_AUTH_BYPASS"))
-            cfg_row = db.execute("SELECT * FROM mail_config WHERE id=1").fetchone()
-            effective = rewards.effective_mail_config(db, mgr_mail, dev_bypass=dev_bypass)
-            payload["mail"] = {
-                "effective_source": effective["source"] if effective else "off",
-                "manager_mode": mgr_mail.get("mode", "off"),
-                "manager_configured": mail_service.configured(),
-                "manager_sender": mgr_mail.get("sender", ""),
-                "dev_auth_bypass": dev_bypass,
-                "use_override": bool(cfg_row["use_override"]) if cfg_row else False,
-                "recipient": cfg_row["recipient"] if cfg_row else "",
-                "override": (
-                    {
-                        "host": cfg_row["host"],
-                        "port": cfg_row["port"] or 465,
-                        "mode": cfg_row["mode"] or "ssl",
-                        "sender": cfg_row["sender"],
-                        "username": cfg_row["username"],
-                        "has_password": bool(cfg_row["password"]),
-                    }
-                    if cfg_row
-                    else None
-                ),
-            }
+        user_rows = db.execute(
+            """SELECT f.id AS file_id, u.name, u.role, COALESCE(u.email,'') AS email, u.real_name, u.student_id,
+                      u.is_banned, u.banned_reason, u.banned_at, u.created_at, u.updated_at,
+                      COALESCE(pr.nickname,'') AS nickname, COALESCE(pr.bio,'') AS bio,
+                      (SELECT COUNT(*) FROM progress p WHERE p.name=u.name) AS claimed_count,
+                      (SELECT COUNT(*) FROM progress p WHERE p.name=u.name AND p.status='done') AS done_count,
+                      (SELECT COUNT(*) FROM redemptions d WHERE d.member=u.name) AS redemption_count
+               FROM users u JOIN guild_files f ON f.username=u.name
+               LEFT JOIN profiles pr ON pr.name = u.name
+               WHERE u.name NOT IN (SELECT owner FROM guild_promotions) AND u.name NOT IN (SELECT owner FROM manager_identities)
+               ORDER BY u.is_banned ASC, u.created_at DESC, u.name ASC"""
+        ).fetchall()
+        payload["users"] = [
+            dict(r, is_banned=bool(r["is_banned"]), balance=rewards.balance(db, r["name"]))
+            for r in user_rows
+        ]
+        payload["rewards"] = [
+            dict(r) for r in db.execute("""SELECT r.id, r.title, r.price, r.stock, r.active, r.revision, r.photo_revision,
+                EXISTS(SELECT 1 FROM redemptions d WHERE d.reward=r.id) AS has_redemptions
+                FROM rewards r ORDER BY r.active DESC, r.id DESC""")
+        ]
+        payload["redemptions"] = [
+            dict(r)
+            for r in db.execute(
+                """SELECT d.id, d.member, r.title, d.cost, d.created, d.mail
+                   FROM redemptions d JOIN rewards r ON r.id=d.reward
+                   ORDER BY d.id DESC LIMIT 100"""
+            )
+        ]
+        mgr_mail = current_app.config.get("MAIL_SETTINGS") or {}
+        dev_bypass = bool(current_app.config.get("DEV_AUTH_BYPASS"))
+        cfg_row = db.execute("SELECT * FROM mail_config WHERE id=1").fetchone()
+        effective = rewards.effective_mail_config(db, mgr_mail, dev_bypass=dev_bypass)
+        payload["mail"] = {
+            "effective_source": effective["source"] if effective else "off",
+            "manager_mode": mgr_mail.get("mode", "off"),
+            "manager_configured": mail_service.configured(),
+            "manager_sender": mgr_mail.get("sender", ""),
+            "dev_auth_bypass": dev_bypass,
+            "use_override": bool(cfg_row["use_override"]) if cfg_row else False,
+            "recipient": cfg_row["recipient"] if cfg_row else "",
+            "override": (
+                {
+                    "host": cfg_row["host"],
+                    "port": cfg_row["port"] or 465,
+                    "mode": cfg_row["mode"] or "ssl",
+                    "sender": cfg_row["sender"],
+                    "username": cfg_row["username"],
+                    "has_password": bool(cfg_row["password"]),
+                }
+                if cfg_row
+                else None
+            ),
+        }
     return jsonify(**payload)
 
 
 @bp.post("/api/guild-hub/quests")
-@login_required
 def create_quest():
     actor = current_user()
     body = _json_body()
@@ -315,7 +312,6 @@ def create_quest():
 
 
 @bp.post("/api/guild-hub/quests/<int:qid>/edit")
-@login_required
 def edit_quest(qid):
     actor = current_user()
     body = _json_body()
@@ -345,7 +341,6 @@ def edit_quest(qid):
 
 
 @bp.post("/api/guild-hub/quests/<int:qid>/withdraw")
-@login_required
 def withdraw_quest(qid):
     actor = current_user()
     body = _json_body()
@@ -377,7 +372,6 @@ def withdraw_quest(qid):
 
 
 @bp.post("/api/guild-hub/quests/<int:qid>/restore")
-@login_required
 def restore_quest(qid):
     actor = current_user()
     now = int(time.time())
@@ -404,7 +398,6 @@ def restore_quest(qid):
 
 
 @bp.get("/api/guild-hub/quests/<int:qid>/history")
-@login_required
 def quest_history(qid):
     with closing(_connect()) as db:
         quest = db.execute("SELECT id, name, status FROM quests WHERE id=?", (qid,)).fetchone()
@@ -426,33 +419,32 @@ def quest_history(qid):
 
 
 @bp.get("/api/guild-hub/submissions/<int:sid>")
-@login_required
 def submission_image(sid):
-    with closing(_connect()) as db:
-        record = db.execute("SELECT mime, image FROM submissions WHERE id=?", (sid,)).fetchone()
-        if not record:
+    with closing(_connect()) as db, db:
+        db.execute("BEGIN")
+        delivery = db.execute(DELIVERY_QUERY + " WHERE s.id=?", (sid,)).fetchone()
+        if not delivery:
             raise server.Problem(404, "找不到交付图片")
+        record = db.execute("SELECT mime, image FROM submissions WHERE id=?", (sid,)).fetchone()
         data_url = "data:" + record["mime"] + ";base64," + base64.b64encode(record["image"]).decode("ascii")
-    return jsonify(ok=True, image=data_url)
+    return jsonify(ok=True, image=data_url, delivery=dict(delivery))
 
 
 def _resolve_submitter_email(db, username):
-    ext = db.execute("SELECT COALESCE(email,'') AS email FROM users WHERE name=?", (username,)).fetchone()
-    if ext and ext["email"]:
-        return ext["email"].strip()
-    mgr_link = db.execute("SELECT member_id FROM manager_identities WHERE owner=?", (username,)).fetchone()
-    if mgr_link:
-        row = get_db().execute(
-            "SELECT address FROM member_email WHERE member_id=? AND verified=1",
-            (mgr_link["member_id"],),
-        ).fetchone()
-        if row and row["address"]:
-            return row["address"].strip()
-    return ""
+    mgr_link = db.execute("""SELECT member_id FROM guild_promotions WHERE owner=?
+                            UNION ALL SELECT member_id FROM manager_identities WHERE owner=?""",
+                          (username, username)).fetchone()
+    if not mgr_link:
+        ext = db.execute("SELECT email FROM users WHERE name=?", (username,)).fetchone()
+        return ext["email"].strip() if ext and ext["email"] else ""
+    row = get_db().execute(
+        "SELECT address FROM member_email WHERE member_id=? AND verified=1",
+        (mgr_link["member_id"],),
+    ).fetchone()
+    return row["address"].strip() if row and row["address"] else ""
 
 
 @bp.post("/api/guild-hub/deliveries/<int:sid>/approve")
-@login_required
 def approve_delivery(sid):
     actor = current_user()
     body = request.get_json(silent=True) or {}
@@ -511,7 +503,6 @@ def approve_delivery(sid):
 
 
 @bp.post("/api/guild-hub/deliveries/<int:sid>/reject")
-@login_required
 def reject_delivery(sid):
     actor = current_user()
     body = _json_body()
@@ -591,10 +582,56 @@ def reject_delivery(sid):
     return jsonify(ok=True, status="taken", mail_sent=mail_sent, mail_to=recipient_email, mail_note=mail_note)
 
 
+def _external_file(db, file_id):
+    if file_id > 2**63 - 1:
+        raise server.Problem(404, "外部账号不存在")
+    row = db.execute("SELECT id,username AS name FROM guild_files WHERE id=?", (file_id,)).fetchone()
+    if not row:
+        raise server.Problem(404, "外部账号不存在")
+    _require_external_user(db, row["name"])
+    return row
+
+
+@bp.get("/api/guild-hub/claims")
+@bp.get("/api/guild-hub/users/<int:file_id>/claims")
+def member_claims(file_id=None):
+    with closing(_connect()) as db, db:
+        db.execute("BEGIN")
+        if file_id is not None:
+            user = _external_file(db, file_id)
+        else:
+            # Internal and promoted participants are absent from the external user list.
+            user = db.execute("""SELECT p.name, f.id FROM progress p
+                                 LEFT JOIN guild_files f ON f.username=p.name
+                                 WHERE p.name=? LIMIT 1""", (request.args.get("owner"),)).fetchone()
+            if not user:
+                raise server.Problem(404, "接取记录已变化，请刷新名单")
+        tasks, closed = promotion_storage.claim_history(db, user)
+        if file_id is None:
+            for task in tasks:
+                task["cancellable"] = False
+    return jsonify(name=user["name"], tasks=tasks, closed=closed)
+
+
+@bp.post("/api/guild-hub/users/<int:file_id>/claims/<int:quest>/cancel")
+def cancel_external_claim(file_id, quest):
+    actor = current_user()
+    body = _json_body()
+    if quest > 2**63 - 1:
+        raise server.Problem(404, "委托不存在")
+    reason = server.field(body, "reason", 300)
+    with closing(_connect()) as db, db:
+        promotion_storage.begin_write(db)
+        user = _external_file(db, file_id)
+        if user["name"] != body.get("name"):
+            raise server.Problem(409, "账号已更名，请刷新后重新选择")
+        promotion_storage.close_claim(db, user, quest, actor, reason, body.get("state"))
+    return jsonify(ok=True)
+
+
 @bp.post("/api/guild-hub/users")
-@login_required
 def create_external_user():
-    actor = _require_internal_admin()
+    actor = current_user()
     body = _json_body()
     username = server.validate_username(body.get("username") if body.get("username") is not None else body.get("name"))
     role = body.get("role", "member")
@@ -640,9 +677,8 @@ def create_external_user():
 
 
 @bp.post("/api/guild-hub/users/<username>/ban")
-@login_required
 def ban_external_user(username):
-    actor = _require_internal_admin()
+    actor = current_user()
     body = _json_body()
     banned = body.get("banned")
     if type(banned) is not bool:
@@ -669,9 +705,8 @@ def ban_external_user(username):
 
 
 @bp.post("/api/guild-hub/users/<username>/reset-password")
-@login_required
 def reset_external_password(username):
-    actor = _require_internal_admin()
+    actor = current_user()
     body = _json_body()
     raw_password = body.get("password")
     generated_password = None
@@ -700,9 +735,8 @@ def reset_external_password(username):
 
 
 @bp.post("/api/guild-hub/users/<username>/email")
-@login_required
 def update_external_email(username):
-    actor = _require_internal_admin()
+    actor = current_user()
     body = _json_body()
     raw_email = body.get("email", "")
     if not isinstance(raw_email, str):
@@ -715,7 +749,8 @@ def update_external_email(username):
         old_email = row["email"] or ""
         if email:
             _check_email_available_everywhere(db, email, exclude_user=username)
-        db.execute("UPDATE users SET email=?, updated_at=? WHERE name=?", (email, now, username))
+        db.execute("UPDATE users SET email=?, email_verified=CASE WHEN email=? THEN email_verified ELSE 0 END, updated_at=? WHERE name=?",
+                   (email, email, now, username))
         db.execute("DELETE FROM password_reset_codes WHERE username=? OR email=?", (username, old_email))
         db.execute("DELETE FROM email_change_codes WHERE username=? OR email=?", (username, old_email))
         if email:
@@ -728,9 +763,8 @@ def update_external_email(username):
 
 
 @bp.post("/api/guild-hub/users/<username>/rename")
-@login_required
 def rename_external_user(username):
-    actor = _require_internal_admin()
+    actor = current_user()
     body = _json_body()
     new_name = server.validate_username(body.get("new_name"))
     if new_name == username:
@@ -763,9 +797,8 @@ def rename_external_user(username):
 
 
 @bp.post("/api/guild-hub/users/<username>/role")
-@login_required
 def update_external_role(username):
-    actor = _require_internal_admin()
+    actor = current_user()
     body = _json_body()
     new_role = body.get("role")
     if new_role not in server.ROLES:
@@ -782,9 +815,8 @@ def update_external_role(username):
 
 
 @bp.post("/api/guild-hub/users/<username>/delete")
-@login_required
 def delete_external_user(username):
-    actor = _require_internal_admin()
+    actor = current_user()
     body = _json_body()
     if body.get("confirm_name") != username:
         raise server.Problem(400, "请输入完整的目标用户名以确认彻底删除")
@@ -817,9 +849,8 @@ def delete_external_user(username):
 
 
 @bp.post("/api/guild-hub/rewards")
-@login_required
 def add_reward():
-    actor = _require_internal_admin()
+    actor = current_user()
     body = _json_body()
     with closing(_connect()) as db, db:
         promotion_storage.begin_write(db)
@@ -829,9 +860,8 @@ def add_reward():
 
 
 @bp.post("/api/guild-hub/rewards/<int:rid>/stock")
-@login_required
 def update_reward_stock(rid):
-    actor = _require_internal_admin()
+    actor = current_user()
     body = _json_body()
     payload = dict(body, id=rid)
     with closing(_connect()) as db, db:
@@ -842,9 +872,8 @@ def update_reward_stock(rid):
 
 
 @bp.post("/api/guild-hub/rewards/<int:rid>/edit")
-@login_required
 def edit_reward(rid):
-    actor = _require_internal_admin()
+    actor = current_user()
     body = _json_body()
     revision = body.get("revision")
     if type(revision) is not int or not 0 <= revision <= 2**53-1:
@@ -861,9 +890,8 @@ def edit_reward(rid):
 
 
 @bp.post("/api/guild-hub/rewards/<int:rid>/remove")
-@login_required
 def remove_reward(rid):
-    actor = _require_internal_admin()
+    actor = current_user()
     with closing(_connect()) as db, db:
         promotion_storage.begin_write(db)
         rewards.dispatch(db, "/api/rewards/remove", {"id": rid}, actor["name"], "admin", server.field, server.read_image, server.Problem)
@@ -872,9 +900,8 @@ def remove_reward(rid):
 
 
 @bp.post("/api/guild-hub/rewards/<int:rid>/relist")
-@login_required
 def relist_reward(rid):
-    actor = _require_internal_admin()
+    actor = current_user()
     with closing(_connect()) as db, db:
         promotion_storage.begin_write(db)
         row = db.execute("SELECT active FROM rewards WHERE id=?", (str(rid),)).fetchone()
@@ -887,9 +914,8 @@ def relist_reward(rid):
 
 
 @bp.post("/api/guild-hub/rewards/<int:rid>/delete")
-@login_required
 def delete_reward(rid):
-    actor = _require_internal_admin()
+    actor = current_user()
     with closing(_connect()) as db, db:
         promotion_storage.begin_write(db)
         title = rewards.delete_unused(db, rid, server.Problem)
@@ -898,9 +924,7 @@ def delete_reward(rid):
 
 
 @bp.get("/api/guild-hub/rewards/<int:rid>/photo")
-@login_required
 def reward_photo(rid):
-    _require_internal_admin()
     with closing(_connect()) as db:
         mime, data = rewards.photo(db, rid, server.Problem, include_inactive=True)
     if request.args.get("raw") == "1":
@@ -909,9 +933,7 @@ def reward_photo(rid):
 
 
 @bp.get("/api/guild-hub/redemptions")
-@login_required
 def list_redemptions():
-    _require_internal_admin()
     status = request.args.get("status", "")
     if status and status not in rewards.REDEMPTION_STATES:
         raise server.Problem(400, "兑换状态不合法")
@@ -940,9 +962,7 @@ def list_redemptions():
 
 
 @bp.get("/api/guild-hub/redemptions/<int:oid>/history")
-@login_required
 def redemption_history(oid):
-    _require_internal_admin()
     with closing(_connect()) as db:
         rows = db.execute("""SELECT action,actor_name,created_at,details_json FROM guild_audit_logs
                              WHERE category='redemptions' AND target=? ORDER BY id DESC""", (f"#{oid}",))
@@ -953,9 +973,8 @@ def redemption_history(oid):
 
 
 @bp.post("/api/guild-hub/redemptions/<int:oid>/<any(approve,edit,cancel):action>")
-@login_required
 def manage_redemption(oid, action):
-    actor = _require_internal_admin()
+    actor = current_user()
     body = _json_body()
     revision = body.get("revision")
     if type(revision) is not int or not 0 <= revision <= 2**53-1:
@@ -1010,9 +1029,8 @@ def manage_redemption(oid, action):
 
 
 @bp.post("/api/guild-hub/mail")
-@login_required
 def save_mail_settings():
-    actor = _require_internal_admin()
+    actor = current_user()
     body = _json_body()
     use_override = body.get("use_override")
     if type(use_override) is not bool:

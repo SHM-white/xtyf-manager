@@ -279,7 +279,7 @@ class TestPWA(unittest.TestCase):
         self.assertEqual(headers['urgency'], 'high')
         self.assertNotIn(b'{"kind"', sending.call_args.kwargs['data'])
 
-    def test_redemption_mail_push_requires_a_single_verified_internal_admin(self):
+    def test_redemption_mail_push_requires_a_single_verified_guild_manager(self):
         order = {'id': 19, 'created': 123}
         with app_module.app.app_context(), closing(sqlite3.connect(':memory:')) as db:
             db.row_factory = sqlite3.Row
@@ -287,6 +287,8 @@ class TestPWA(unittest.TestCase):
                 CREATE TABLE members(id INTEGER PRIMARY KEY,role TEXT,is_active INTEGER,deleted_at TEXT);
                 CREATE TABLE member_email(member_id INTEGER,address TEXT,verified INTEGER);
                 INSERT INTO members VALUES (10,'admin',1,NULL),(11,'member',1,NULL),(12,'admin',1,NULL);
+                ALTER TABLE members ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0;
+                CREATE TABLE member_permissions(member_id INTEGER,permission TEXT);
                 INSERT INTO member_email VALUES
                     (10,'admin@example.com',1),(11,'member@example.com',1),(12,'unverified@example.com',0);
             """)
@@ -295,6 +297,10 @@ class TestPWA(unittest.TestCase):
                                   'admin@example.com, member@example.com'):
                     web_push.mirror_redemption_mail(recipient, order)
                 mirror.assert_not_called()
+                db.execute("INSERT INTO member_permissions VALUES (11,'guild.manage')")
+                web_push.mirror_redemption_mail('member@example.com', order)
+                mirror.assert_called_once_with(11, 'reward_queue', 'guild-redemption:19:123')
+                mirror.reset_mock()
                 web_push.mirror_redemption_mail('Reviewer <ADMIN@example.com>', order)
                 mirror.assert_called_once_with(10, 'reward_queue', 'guild-redemption:19:123')
                 mirror.reset_mock()

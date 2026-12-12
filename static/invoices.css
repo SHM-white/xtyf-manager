@@ -133,12 +133,160 @@ dialog.modal[open]{display:block}
 .toast.info{background:#1a73e8}
 .empty{text-align:center;padding:50px 20px;color:#aaa;font-size:13px}
 .invoice-jobs{margin:0 0 18px;padding:16px;background:#fff;border:1px solid #e0e0e0;border-radius:8px}
-.invoice-jobs-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.invoice-jobs h2{margin:0;font-size:16px}.invoice-jobs p{margin:8px 0;color:#666;font-size:12px}
-.invoice-job-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid #eee;padding:10px 0;font-size:12px}
-.invoice-job-row .invoice-job-info{flex:1;min-width:180px;overflow-wrap:anywhere}
-.invoice-job-row small{display:block;color:#666;margin-top:4px}
-.invoice-job-row[data-status="error"],.invoice-job-row[data-status="interrupted"]{color:#b3261e}
+
+/* 开票信息和任务记录共用发票中心的卡片与主题色。 */
+.ux-invoices .invoice-jobs.invoice-billing,
+.ux-invoices .invoice-jobs.invoice-history {
+  --invoice-gutter: clamp(14px, 2vw, 24px);
+  padding: 14px var(--invoice-gutter);
+  container-type: inline-size;
+}
+.invoice-billing { position: relative; }
+.invoice-billing summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-right: 154px;
+  list-style: none;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.invoice-billing summary::-webkit-details-marker { display: none; }
+.invoice-billing summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.invoice-billing details[open] summary::after { transform: translateY(2px) rotate(225deg); }
+.invoice-billing svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+.invoice-billing summary svg {
+  color: var(--brand-text);
+  background: var(--ux-brand-soft);
+  width: 34px;
+  height: 34px;
+  padding: 7px;
+  border-radius: 10px;
+}
+#invoice-copy-billing {
+  position: absolute;
+  top: 14px;
+  right: var(--invoice-gutter);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 13px;
+  border: 1px solid var(--border);
+  cursor: pointer;
+  white-space: nowrap;
+}
+#invoice-copy-feedback:not(:empty) {
+  display: block;
+  margin-top: 8px;
+  text-align: right;
+  color: var(--brand-text);
+  font-size: 13px;
+}
+#invoice-billing-info {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, .8fr);
+  gap: 18px 32px;
+  padding: 18px 0;
+  margin-top: 12px;
+  border-top: 1px solid var(--border);
+}
+#invoice-billing-info dt { color: var(--muted); font-size: 13px; margin-bottom: 5px; }
+#invoice-billing-info dd {
+  font-weight: 550;
+  font-size: 15px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+#invoice-billing-info dd span { display: inline-block; max-width: 100%; }
+#invoice-billing-info dd strong { color: var(--brand-text); letter-spacing: .07em; }
+.invoice-jobs p { margin: 8px 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.invoice-billing p {
+  margin: 0 0 4px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--surface-inset);
+}
+.invoice-billing p strong { color: var(--text); white-space: nowrap; }
+
+.invoice-jobs-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.invoice-jobs h2 { margin: 0 auto 0 0; font-size: 16px; }
+.ux-invoices .invoice-jobs-head button { padding-inline: 13px; }
+#invoiceJobsToggle[hidden] { display: none; }
+#invoiceJobsList {
+  max-height: min(52vh, 450px);
+  overflow-y: auto;
+  font-size: 13px;
+  color: var(--muted);
+}
+.invoice-job-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  color: var(--text);
+}
+.invoice-job-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 14px;
+  overflow-wrap: anywhere;
+}
+.invoice-job-info small { color: var(--muted); font-size: 12px; }
+.invoice-job-info small + small { flex-basis: 100%; }
+.invoice-job-state {
+  background: var(--surface-inset);
+  color: var(--muted);
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+.invoice-job-row:is([data-status="running"],[data-status="queued"]) .invoice-job-state {
+  color: var(--brand-text);
+  background: var(--ux-brand-soft);
+}
+.invoice-job-row:is([data-status="error"],[data-status="interrupted"]) .invoice-job-state {
+  color: var(--red);
+  background: var(--danger-soft);
+}
+@container (max-width: 860px) {
+  #invoice-billing-info { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; }
+}
+@container (max-width: 560px) {
+  #invoice-billing-info { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .invoice-job-info small { flex-basis: 100%; }
+  .ux-invoices .invoice-jobs-head button { padding-inline: 9px; }
+  .invoice-billing summary { margin-right: 120px; gap: 6px; }
+  .invoice-billing summary svg, #invoice-copy-billing svg { display: none; }
+}
+@container (max-width: 300px) {
+  .invoice-jobs-head h2 { flex-basis: 100%; }
+  #invoiceJobsToggle { margin-right: auto; }
+}
 .invoice-job-result{white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto;font:inherit;font-size:13px;line-height:1.7}
 .inline-select{padding:3px 6px;border:1px solid #ddd;border-radius:4px;font-size:11px;background:#fff;cursor:pointer;outline:none;color:#333}
 .inline-select:focus{border-color:#1a73e8}
