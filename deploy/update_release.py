@@ -230,8 +230,12 @@ def healthy(url='http://127.0.0.1/login'):
 
 
 def unit_active(name):
-    return subprocess.run(['systemctl', 'is-active', '--quiet', name], check=False,
-                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    # Type=oneshot stays "activating" for the duration of ExecStart.
+    result = subprocess.run(['systemctl', 'is-active', name], check=False,
+                            capture_output=True, text=True)
+    return result.returncode == 0 or result.stdout.strip() in {
+        'activating', 'deactivating', 'reloading', 'refreshing',
+    }
 
 
 def suspend_mail():
@@ -251,6 +255,44 @@ def resume_mail(was_active):
     """Do not change the timer enable/disable choice made by the operator."""
     if was_active:
         run(['systemctl', 'start', 'rm-mail.timer'])
+
+def wait_for_writers():
+    for attempt in range(31):
+        writers = []
+        for proc in Path('/proc').glob('[0-9]*'):
+            try:
+                command = (proc / 'cmdline').read_bytes()
+                if (proc / 'cwd').resolve() == APP and (b'python' in command or b'gunicorn' in command):
+                    label = (proc / 'comm').read_text(errors='replace').strip()
+                    writers.append(f'{proc.name} ({label})')
+            except (FileNotFoundError, PermissionError, ProcessLookupError):
+                continue
+        if not writers:
+            return
+        if attempt == 30:
+            raise RuntimeError('Another application writer is running: ' + ', '.join(writers))
+        if not attempt:
+            print('Waiting up to 15s for application processes: ' + ', '.join(writers), flush=True)
+        time.sleep(0.5)
+
+
+def prepared_environment(marker, account):
+    # Only root writes the marker. Never run the service user's venv as root.
+    if not marker.is_file():
+        return None
+    name = marker.read_text().strip()
+    if not re.fullmatch(r'rm-progress-venv-\d{8}-\d{6}-\d{6}', name):
+        return None
+    env = APP.with_name(name)
+    if env.is_symlink() or not env.is_dir() or env == (APP / 'venv').resolve():
+        return None
+    try:
+        run([env / 'bin/python', '-m', 'pip', 'check'], cwd=env, timeout=60,
+            user=account.pw_uid, group=account.pw_gid, extra_groups=[])
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return env
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -308,6 +350,7 @@ def main():
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(RELEASE / name, target)
     own(stage)
+    pending = None
     # Unchanged dependencies are reused without downloading or mutating the old venv.
     # For an in-tree venv the symlink targets its location AFTER the directory switch.
     if (APP / 'requirements.txt').read_bytes() == (stage / 'requirements.txt').read_bytes():
@@ -319,11 +362,18 @@ def main():
         migration_python = APP / 'venv/bin/python'
         print('Dependencies unchanged: reusing the current virtual environment; no pip download.', flush=True)
     else:
-        environment = APP.with_name('rm-progress-venv-' + stamp)
-        print('Dependencies changed: preparing a separate environment before stopping service.', flush=True)
-        run(['python3', '-m', 'venv', environment])
-        install_dependencies(environment / 'bin/python', stage / 'requirements.txt', backup / 'dependencies.log')
-        own(environment)
+        key = f"{sha(stage / 'requirements.txt')}-{sys.implementation.cache_tag}-{account.pw_uid}-{account.pw_gid}"
+        pending = APP.with_name('.rm-progress-prepared-' + key)
+        environment = prepared_environment(pending, account)
+        if environment is None:
+            environment = APP.with_name('rm-progress-venv-' + stamp)
+            print('Dependencies changed: preparing a separate environment before stopping service.', flush=True)
+            run(['python3', '-m', 'venv', environment])
+            install_dependencies(environment / 'bin/python', stage / 'requirements.txt', backup / 'dependencies.log')
+            own(environment)
+            pending.write_text(environment.name)
+        else:
+            print('Reusing prepared dependencies from a previous update attempt.', flush=True)
         migration_python = environment / 'bin/python'
     (stage / 'venv').symlink_to(environment, target_is_directory=True)
     # Compile before the maintenance window; this does not import the app.
@@ -340,13 +390,10 @@ def main():
         run(['systemctl', 'stop', SERVICE])
         if setting('MainPID') != '0':
             raise RuntimeError('Application process is still running')
-        for proc in Path('/proc').glob('[0-9]*'):
-            try:
-                command = (proc / 'cmdline').read_bytes()
-                if (proc / 'cwd').resolve() == APP and (b'python' in command or b'gunicorn' in command):
-                    raise RuntimeError('Another application writer is running: ' + proc.name)
-            except (FileNotFoundError, PermissionError, ProcessLookupError):
-                continue
+        wait_for_writers()
+        # No longer eligible once backup and migration begin.
+        if pending is not None:
+            pending.unlink(missing_ok=True)
         (backup / 'service.txt').write_text(output(['systemctl', 'cat', SERVICE]))
         if unit_plan:
             (backup / 'rm-progress.service').write_bytes(unit_plan[0])

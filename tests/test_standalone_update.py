@@ -13,6 +13,44 @@ from deploy import update_release
 
 
 class UpdateTests(unittest.TestCase):
+    def test_oneshot_transitions_are_busy(self):
+        with patch.object(subprocess, 'run') as run:
+            run.return_value.returncode = 3
+            for state in ('activating', 'deactivating', 'inactive', 'failed'):
+                run.return_value.stdout = state + '\n'
+                self.assertEqual(update_release.unit_active('rm-mail.service'),
+                                 state in ('activating', 'deactivating'))
+
+    def test_writer_drain_and_timeout(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(update_release.time, 'sleep') as sleep:
+            proc = Path(tmp) / '123'
+            proc.mkdir()
+            (proc / 'cmdline').write_bytes(b'python')
+            (proc / 'comm').write_text('python')
+            with patch.object(update_release, 'APP', (proc / 'cwd').resolve()), \
+                    patch.object(Path, 'glob', side_effect=[[proc], []]):
+                update_release.wait_for_writers()
+                sleep.assert_called_once_with(0.5)
+            with patch.object(update_release, 'APP', (proc / 'cwd').resolve()), \
+                    patch.object(Path, 'glob', return_value=[proc]), \
+                    self.assertRaisesRegex(RuntimeError, '123 .*python'):
+                update_release.wait_for_writers()
+
+    def test_reuse_only_verified_prepared_environment(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(update_release, 'run') as run, \
+                patch.object(update_release, 'APP', Path(tmp) / 'app'):
+            marker = Path(tmp) / 'marker'
+            env = Path(tmp) / 'rm-progress-venv-20261214-112500-123456'
+            env.mkdir()
+            marker.write_text(env.name)
+            account = type('Account', (), {'pw_uid': 1000, 'pw_gid': 1000})
+            self.assertEqual(update_release.prepared_environment(marker, account), env)
+            self.assertEqual(run.call_args.kwargs['user'], 1000)
+            run.side_effect = subprocess.CalledProcessError(1, 'pip')
+            self.assertIsNone(update_release.prepared_environment(marker, account))
+            marker.unlink()
+            self.assertIsNone(update_release.prepared_environment(marker, account))
+
     def test_retry_only_network_errors(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(Path, 'mkdir'), \
                 patch.object(update_release.time, 'sleep'), patch.object(update_release, '_install_once') as install:
