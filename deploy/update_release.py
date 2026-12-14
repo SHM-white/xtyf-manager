@@ -16,6 +16,7 @@ import time
 import threading
 import urllib.parse
 import urllib.request
+from collections import deque
 from contextlib import closing, contextmanager
 from datetime import datetime
 if __package__:
@@ -77,50 +78,73 @@ def install_dependencies(python, requirements, log_path):
     """Install while the old service is online, with live output and a total deadline."""
     # Match the initial installer without changing the server's global pip config.
     index_url = os.environ.get('PIP_INDEX_URL', '').strip() or 'https://pypi.tuna.tsinghua.edu.cn/simple'
+    cache = Path('/var/cache/rm-progress/pip')
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
     args = [str(python), '-m', 'pip', 'install', '--disable-pip-version-check',
+            '--cache-dir', str(cache),
             '--progress-bar', 'off', '--timeout', '30', '--retries', '2',
             '--index-url', index_url,
             '-r', str(requirements)]
     print('Preparing dependencies while the current service remains online.', flush=True)
     print('Dependency log: ' + str(log_path), flush=True)
     with log_path.open('w') as log:
-        process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                   text=True, errors='replace', bufsize=1, start_new_session=True)
-        def relay():
-            for line in process.stdout:
-                log.write(line)
-                log.flush()
-                print(line, end='', flush=True)
-        reader = threading.Thread(target=relay, daemon=True)
-        reader.start()
         deadline = time.monotonic() + 900
-        try:
-            while True:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise RuntimeError('Dependency installation exceeded 15 minutes; old service remains online')
-                try:
-                    code = process.wait(timeout=min(15, remaining))
-                    break
-                except subprocess.TimeoutExpired:
-                    print('Dependency installation still running; old service remains online...', flush=True)
-            if code:
-                raise subprocess.CalledProcessError(code, args)
-        except BaseException:
-            with protect_recovery():
-                try:
-                    os.killpg(process.pid, signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    os.killpg(process.pid, signal.SIGKILL)
-                    process.wait(timeout=5)
-            raise
-        finally:
-            reader.join(timeout=5)
-            process.stdout.close()
+        for attempt in range(3):
+            lines = deque(maxlen=40)
+            try:
+                _install_once(args, log, deadline, lines)
+                return
+            except subprocess.CalledProcessError:
+                tail = ''.join(lines).lower()
+                transient = ('timed out', 'readtimeout', 'connection reset', 'incompleteread',
+                             'connection broken', 'temporary failure', 'remote end closed',
+                             '502 bad gateway', '503 service unavailable', '504 gateway timeout')
+                delay = 3 * (attempt + 1)
+                if attempt == 2 or not any(msg in tail for msg in transient) or time.monotonic() + delay >= deadline:
+                    raise
+                print(f'网络异常，{delay} 秒后在同一环境重试 ({attempt + 2}/3)', flush=True)
+                time.sleep(delay)
+                print(f'--- pip attempt {attempt + 2}', file=log, flush=True)
+
+
+def _install_once(args, log, deadline, lines):
+    process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               text=True, errors='replace', bufsize=1, start_new_session=True)
+    def relay():
+        for line in process.stdout:
+            lines.append(line)
+            log.write(line)
+            log.flush()
+            print(line, end='', flush=True)
+    reader = threading.Thread(target=relay, daemon=True)
+    reader.start()
+    try:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError('Dependency installation exceeded 15 minutes; old service remains online')
+            try:
+                code = process.wait(timeout=min(15, remaining))
+                break
+            except subprocess.TimeoutExpired:
+                print('Dependency installation still running; old service remains online...', flush=True)
+        if code:
+            raise subprocess.CalledProcessError(code, args)
+    except BaseException:
+        with protect_recovery():
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait(timeout=5)
+        raise
+    finally:
+        reader.join(timeout=5)
+        process.stdout.close()
 
 
 def check_release():
