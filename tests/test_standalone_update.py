@@ -37,7 +37,7 @@ class UpdateTests(unittest.TestCase):
             sudo = root / 'sudo'
             sudo.write_text('#!/bin/sh\nexec "$@"\n')
             sudo.chmod(0o700)
-            env = {**os.environ, 'PATH': tmp + ':' + os.environ['PATH']}
+            env = {**os.environ, 'HOME': tmp, 'PATH': tmp + ':' + os.environ['PATH']}
             archive = root / 'xtyf-manager-test build.tar.gz'
             with tarfile.open(archive, 'w:gz') as tar:
                 for name, data in [('release-manifest.json', b'{}'),
@@ -51,6 +51,10 @@ class UpdateTests(unittest.TestCase):
             sub.mkdir()
             for cwd, path in [(root, './' + archive.name), (sub, '../' + archive.name), (sub, str(archive))]:
                 result = subprocess.check_output(['bash', script, path, 'forwarded'], cwd=cwd, env=env, text=True)
-                self.assertEqual(result.strip(), 'forwarded')
+                self.assertIn('\nforwarded\n', result)
+            releases = root / 'progress_releases'
+            archive.rename(releases / archive.name)
+            checksum = checksum.rename(releases / checksum.name)
+            subprocess.run(['bash', script, archive.name, 'forwarded'], cwd=sub, env=env, check=True)
             checksum.write_text('0' * 64)
-            self.assertNotEqual(subprocess.run(['bash', script], cwd=root, env=env).returncode, 0)
+            self.assertNotEqual(subprocess.run(['bash', script, archive.name, 'forwarded'], cwd=root, env=env).returncode, 0)
