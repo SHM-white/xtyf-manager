@@ -102,7 +102,7 @@ def install_dependencies(python, requirements, log_path):
                 delay = 3 * (attempt + 1)
                 if attempt == 2 or not any(msg in tail for msg in transient) or time.monotonic() + delay >= deadline:
                     raise
-                print(f'网络异常，{delay} 秒后在同一环境重试 ({attempt + 2}/3)', flush=True)
+                print(f'Network error; retrying in {delay}s in the same environment ({attempt + 2}/3).', flush=True)
                 time.sleep(delay)
                 print(f'--- pip attempt {attempt + 2}', file=log, flush=True)
 
