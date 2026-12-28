@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='ui.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='clarity/workspace.css' if clarity else 'workspace.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='apple.css') }}">
+<style>#funds-pagination[hidden] { display: none !important; }</style>
   <link rel="stylesheet" href="{{ url_for('static', filename='clarity/controls.css' if clarity else 'classic.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='themes.css') }}">
 <meta name="theme-color" content="{{ '#0b0b0c' if me.ui_theme == 'dark' else '#f5f5f7' }}">
@@ -113,6 +114,21 @@
             <th style="cursor:pointer" onclick="setSort('record_date')">日期</th><th>审核</th><th>个人报销</th><th>备注</th>{% if can_manage_records %}<th>操作</th>{% endif %}
           </tr></thead><tbody id="tbody"></tbody></table>
           <div class="empty-state" id="empty" style="display:none"><i class="bi bi-inbox" style="font-size:42px;"></i><p id="funds-empty-message">暂无记录，请添加数据</p></div>
+        </div>
+        <div class="card-footer d-flex flex-wrap justify-content-between align-items-center gap-2" id="funds-pagination" hidden>
+          <div class="d-flex align-items-center gap-2">
+            <label class="form-label mb-0 small text-muted" for="funds-page-size">每页</label>
+            <select id="funds-page-size" class="form-select form-select-sm" style="width:auto;" aria-label="每页条数" onchange="changeFundsPageSize(this.value)">
+              <option value="20">20 条</option>
+              <option value="50" selected>50 条</option>
+              <option value="100">100 条</option>
+            </select>
+          </div>
+          <div class="d-flex align-items-center gap-2">
+            <button type="button" id="funds-page-prev" class="btn btn-outline-secondary btn-sm" onclick="goFundsPage(-1)">上一页</button>
+            <span id="funds-page-info" class="small text-muted" aria-live="polite"></span>
+            <button type="button" id="funds-page-next" class="btn btn-outline-secondary btn-sm" onclick="goFundsPage(1)">下一页</button>
+          </div>
         </div>
       </div>
     </div>

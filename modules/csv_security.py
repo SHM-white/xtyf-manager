@@ -2,10 +2,15 @@
 
 
 def safe_csv_cell(value):
-    """Preserve real numeric cells; prefix textual formula candidates with a quote."""
+    """Preserve numeric cells and quote unsafe text prefixes."""
     if value is None:
         return ""
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return value
     text = str(value)
-    return "'" + text if text.lstrip(" \t\r\n").startswith(("=", "+", "-", "@")) else text
+    if (
+        text.startswith(("\t", "\r", "\n"))
+        or text.lstrip(" \t\r\n").startswith(("=", "+", "-", "@"))
+    ):
+        return "'" + text
+    return text

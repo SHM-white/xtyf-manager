@@ -22,6 +22,7 @@ var personalCatalog = null;
 var CAN_SERVER_FILTER = window.XTYF_USER.reviewFilters === true;
 var recordFilters = {ft:'record_type',freview:'review_status',fkw:'keyword',famin:'amount_min',
   famax:'amount_max',fdf:'date_from',fdt:'date_to'};
+var fundsPage = 1, fundsPageSize = 50, fundsTotalPages = 1;
 var fundsCreate = null, fundsCreateBusy = false, fundsFormRequest = null;
 var recordsRequest = 0, recordsAbort = null, recordsInactive = false;
 window.addEventListener('pagehide', function(){
@@ -165,6 +166,7 @@ function collectFundsFilters(){
   return params;
 }
 function applyFundsFilters(){
+  fundsPage = 1;
   var query = new URLSearchParams(location.search), review = document.getElementById('freview').value;
   if (review) query.set('review_status', review);
   else query.delete('review_status');
@@ -173,10 +175,29 @@ function applyFundsFilters(){
   return reload();
 }
 function resetF(){
+  fundsPage = 1;
   for (var id of Object.keys(recordFilters)) document.getElementById(id).value = '';
   return applyFundsFilters();
 }
-function setSort(f){ sort.order=(sort.by===f?(sort.order==='ASC'?'DESC':'ASC'):'DESC'); sort.by=f; reload(); }
+function setSort(f){
+  sort.order = sort.by === f && sort.order === 'DESC' ? 'ASC' : 'DESC';
+  sort.by = f;
+  fundsPage = 1;
+  return reload();
+}
+function goFundsPage(delta){
+  var next = Math.max(1, Math.min(fundsTotalPages, fundsPage + delta));
+  if (next === fundsPage) return;
+  fundsPage = next;
+  return reload();
+}
+function changeFundsPageSize(val){
+  var n = Number(val);
+  if (!Number.isInteger(n) || n < 1 || n > 200) return;
+  fundsPageSize = n;
+  fundsPage = 1;
+  return reload();
+}
 
 function fundsListState(state, message){
   document.getElementById('funds-list-loading').hidden = state !== 'loading';
@@ -184,6 +205,8 @@ function fundsListState(state, message){
   document.getElementById('funds-list-error-message').textContent = message || '';
   document.getElementById('funds-records').setAttribute('aria-busy', state === 'loading' ? 'true' : 'false');
   if(state !== 'ready'){
+    var pg = document.getElementById('funds-pagination');
+    if (pg) pg.hidden = true;
     document.getElementById('tbody').innerHTML = '';
     document.getElementById('rcnt').textContent = '';
     document.getElementById('empty').style.display = 'none';
@@ -199,6 +222,7 @@ function reload(){
   loadLedgerStatus();
   var p = collectFundsFilters(), review = p.get('review_status'), filtering = p.toString() !== '';
   if (!CAN_SERVER_FILTER) p.delete('review_status');
+  if (CAN_SERVER_FILTER) { p.set('page', String(fundsPage)); p.set('page_size', String(fundsPageSize)); }
   p.append('sort_by',sort.by); p.append('sort_order',sort.order);
   return BusinessUI.fetch(API+'?'+p,{signal:controller.signal}).then(function(r){return r.json()}).then(function(j){
     if(recordsInactive || own !== recordsRequest)return;
@@ -210,7 +234,28 @@ function reload(){
         ? row.review_status === '待审核' && (!CAN_REVIEW || !row.self_funded || PERSONAL_REVIEWER)
         : row.review_status !== '待审核');
     }
-    document.getElementById('rcnt').textContent = rows.length + ' 条记录';
+    var pg = document.getElementById('funds-pagination'), pagination = j.pagination;
+    var countText = `${rows.length} 条记录`;
+    if (pagination) {
+      fundsPage = pagination.page;
+      fundsPageSize = pagination.page_size;
+      fundsTotalPages = pagination.total_pages;
+      if (pg) pg.hidden = !(pagination.total > 0 || fundsTotalPages > 1);
+      var pageInfo = document.getElementById('funds-page-info');
+      var prevBtn = document.getElementById('funds-page-prev');
+      var nextBtn = document.getElementById('funds-page-next');
+      var sizeSel = document.getElementById('funds-page-size');
+      if (pageInfo) pageInfo.textContent = `第 ${fundsPage} / ${fundsTotalPages} 页`;
+      if (prevBtn) prevBtn.disabled = !pagination.has_prev;
+      if (nextBtn) nextBtn.disabled = !pagination.has_next;
+      if (sizeSel) sizeSel.value = String(fundsPageSize);
+      countText = pagination.total > rows.length
+        ? `第 ${fundsPage}/${fundsTotalPages} 页 · 本页 ${rows.length} 条 / 共 ${pagination.total} 条记录`
+        : `${pagination.total} 条记录`;
+    } else if (pg) {
+      pg.hidden = true;
+    }
+    document.getElementById('rcnt').textContent = countText;
     document.getElementById('empty').style.display = rows.length?'none':'block';
     document.getElementById('funds-empty-message').textContent = review === 'pending'
       ? '当前筛选下没有待审核记录。'
