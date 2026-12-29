@@ -381,6 +381,27 @@ function bindBoard() {
     state.filters.mine = event.target.checked;
     applyFilters();
   });
+  document.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.isComposing) return;
+    if (event.key !== "Escape" && event.key !== "/") return;
+    const searchInput = Array.from(document.querySelectorAll("#f-q")).find(
+      (input) => input.getClientRects().length && getComputedStyle(input).visibility === "visible",
+    );
+    if (!searchInput) return;
+    const focused = document.activeElement;
+    if (event.key === "Escape" && event.target === searchInput && focused === searchInput && searchInput.value) {
+      event.preventDefault();
+      searchInput.value = "";
+      searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+      return;
+    }
+    if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    if (focused?.matches("input, textarea, select") || focused?.isContentEditable) return;
+    searchInput.focus();
+    if (document.activeElement !== searchInput) return;
+    event.preventDefault();
+    searchInput.select();
+  });
   document.getElementById("task-focus-clear").addEventListener("click", () => {
     state.filters.focus = "";
     search.focus();

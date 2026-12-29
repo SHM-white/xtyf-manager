@@ -311,6 +311,25 @@
   $('collab-withdraw-topic').addEventListener('click',()=>withdraw('topics',state.selected));messagesBox.addEventListener('click',event=>{const link=event.target.closest('.collab-attachment');if(link&&!event.ctrlKey&&!event.metaKey){event.preventDefault();downloadFile(link);return;}const button=event.target.closest('[data-withdraw-message]');if(button)withdraw('messages',Number(button.dataset.withdrawMessage));});
   list.addEventListener('click',event=>{const button=event.target.closest('[data-topic-id]');if(button)selectTopic(Number(button.dataset.topicId));});
   $('collab-search').addEventListener('submit',event=>{event.preventDefault();state.q=$('collab-query').value.trim();state.page=1;loadTopics();});
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.isComposing) return;
+    const searchInput = document.getElementById('collab-query');
+    if (!searchInput) return;
+    const focused = document.activeElement;
+    if (event.key === 'Escape' && event.target === searchInput && focused === searchInput && searchInput.value) {
+      event.preventDefault();
+      searchInput.value = '';
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    if (focused?.matches('input, textarea, select') || focused?.isContentEditable) return;
+    if (!searchInput.getClientRects().length || getComputedStyle(searchInput).visibility !== 'visible') return;
+    searchInput.focus();
+    if (document.activeElement !== searchInput) return;
+    event.preventDefault();
+    searchInput.select();
+  });
   $('collab-prev').addEventListener('click',()=>{if(state.page>1){state.page--;loadTopics();}});$('collab-next').addEventListener('click',()=>{state.page++;loadTopics();});
   $('collab-list-retry').addEventListener('click',()=>loadTopics());$('collab-thread-retry').addEventListener('click',()=>selectTopic(state.selected));$('collab-older').addEventListener('click',older);
   $('collab-back').addEventListener('click',()=>{hub.classList.remove('is-thread');observer?.disconnect();history.replaceState(null,'',location.pathname);list.querySelector(`[data-topic-id="${state.selected}"]`)?.focus();});
