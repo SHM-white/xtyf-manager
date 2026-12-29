@@ -369,6 +369,40 @@ body{min-width:0}
 }
 .ux-invoices .invoice-secondary:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--primary); }
 .ux-invoices .invoice-corrected { display: block; color: var(--muted); font-size: 11px; }
+.ux-invoices .invoice-progress, .ux-invoices .invoice-assignment {
+  display: block; font-size: 12px; line-height: 1.5; color: var(--muted);
+}
+.ux-invoices .invoice-assignment { color: var(--primary); max-width: 16em; white-space: normal; overflow-wrap: anywhere; }
+.ux-invoices .package-tools { background: var(--card); border-color: var(--border); font-size: 14px; }
+.ux-invoices #packageBudget, .ux-invoices .package-buttons input {
+  width: 10em; min-width: 0; max-width: 100%; padding: 9px 12px; color: var(--text);
+  background: var(--card); border: 1px solid var(--control-border,var(--border)); border-radius: 9px;
+}
+.ux-invoices #packageSummary { font-variant-numeric: tabular-nums; color: var(--primary); }
+.ux-invoices #packageModal { font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.ux-invoices #packageModal [hidden], .ux-invoices #packageActions:empty { display: none; }
+.ux-invoices #packageModal .modal-header { background: var(--card); }
+.ux-invoices #packageModal { border-radius: 24px; overflow: hidden; }
+.ux-invoices #packageForm label.field { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.ux-invoices #packageForm #packageConfirm { flex: none; width: 17px; height: 17px; margin: 0; }
+.ux-invoices #packageModal .package-line, .ux-invoices #packageModal .package-record {
+  border-bottom: 1px solid var(--border); padding-block: 10px;
+}
+.ux-invoices #packageList { max-height: 45dvh; overflow-y: auto; margin-block: 12px; overscroll-behavior: contain; }
+.ux-invoices #packageForm:not([hidden]) ~ #packageActions { display: none; }
+.ux-invoices .package-line { display: flex; align-items: center; gap: 12px; }
+.ux-invoices .package-line div { min-width: 0; flex: 1; }
+.ux-invoices .package-line a { color: var(--primary); }
+.ux-invoices #packageModal small { display: block; color: var(--muted); font-size: 13px; }
+.ux-invoices #packageModal summary { cursor: pointer; padding-block: 6px; }
+.ux-invoices .package-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.ux-invoices .package-buttons input { flex: 1 1 12em; }
+.ux-invoices #packageError, .ux-invoices #packageModal small.package-warning { color: var(--danger,#b42318); }
+@media (max-width: 600px) {
+  .ux-invoices #packageForm .detail-grid { grid-template-columns: 1fr; }
+  .ux-invoices .package-tools button { flex: auto; }
+  .ux-invoices #packageBudget { flex: 1 1 55%; }
+}
 .ux-invoices .invoice-alert, .ux-invoices #detAllocation {
   margin-top: 10px; padding: 10px 12px; border-radius: 10px; font-size: 13px;
   line-height: 1.6; overflow-wrap: anywhere; background: var(--orange-soft); color: var(--orange-text);

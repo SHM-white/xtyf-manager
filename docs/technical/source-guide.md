@@ -25,11 +25,14 @@
 | `modules/collaboration_schema.py` / `collaboration_storage.py` | 可重复协作迁移、流式原件存储及安全缩略图 |
 | `modules/funds.py` | 资金、审核资格、统计图表 |
 | `modules/invoices.py` | 发票 PDF/JSON、任务队列、SSE 与权限 |
+| `modules/invoice_matching.py` | 以分为单位，为历史补录和项目打包查找不超过目标金额的发票组合 |
+| `modules/invoice_packages.py` | 项目分配记录、重复占用检查、撤销、ZIP 原件与 Excel 明细 |
 | `templates/_workspace_sidebar.html`、`base.html`、`_workspace_top.html` | 统一侧栏及框架 |
 | `templates/dashboard.html`、`board.html`、`manage.html`、`members.html`、`account.html` | 核心页面 |
 | `templates/funds.html`、`invoices.html` | 资金与发票页面 |
 | `static/task-*.js`、`manage-*.js`、`account.js` | 任务、成员及账户交互 |
 | `static/funds.js`、`invoices.js`、`*.css` | 财务交互和样式 |
+| `static/funds-reimbursements.js`、`invoice-packages.js` | 补录时逐张核对发票、跨页选票、推荐、分配和下载 |
 | `deploy/` | systemd、部署、数据库备份、发票导出、合成数据恢复演练 |
 | `deploy/audit_review_data.py` | 只读历史数据诊断；不导入应用、不自动修复 |
 | `modules/funds_revisions.py` / `invoice_validation.py` | 独立资金审核版本迁移、发票字段校验 |

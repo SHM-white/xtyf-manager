@@ -32,6 +32,7 @@ from modules.funds_revisions import migrate as migrate_funds_revisions
 from modules.funds_requests import migrate as migrate_funds_requests, valid_request_id, fingerprint
 from modules.task_validation import InvalidIdError, parse_id
 from modules.invoice_storage import InvoiceFileLock
+from modules.invoice_matching import suggest
 from modules import funds_ledger, funds_reimbursements
 
 # ---- 数据目录：默认 <项目>/data/funds，可用环境变量 FUNDS_DIR 覆盖 ----
@@ -220,7 +221,7 @@ def personal_invoice_progress():
                  WHEN r.amount_cents=(SELECT SUM(amount_cents) FROM funds_personal_invoices WHERE record_id=r.id)
                  THEN '待审核' ELSE '待补票' END
             FROM funds_personal_invoices i JOIN records r ON r.id=i.record_id
-            WHERE r.invoice_selection=1"""))
+            WHERE r.invoice_selection=1 OR r.personal_paid_at IS NOT NULL"""))
 
 
 def selected_invoice_totals(conn):
@@ -967,7 +968,7 @@ def payment_owner(record, member_id):
 
 @funds_bp.get('/api/records/<int:rid>/personal-invoices')
 def personal_invoice_choices(rid):
-    from modules.invoices import personal_invoice_catalog
+    from modules.invoices import personal_invoice_catalog, payment_revision
 
     user = current_user()
     if not can_match_personal_invoices(user):
@@ -993,11 +994,17 @@ def personal_invoice_choices(rid):
                     continue
                 if key in linked and linked[key] != rid:
                     continue
-                choice = {key: invoice[key] for key in ('id', 'amount_cents', 'date', 'vendor', 'invoice_number', 'filename')}
+                choice = {key: invoice[key] for key in ('id', 'amount_cents', 'date', 'vendor', 'invoice_number',
+                                                        'filename', 'status')}
                 choice['selected'] = linked.get(key) == rid
+                choice['revision'] = payment_revision(invoice)
                 choices.append(choice)
             choices.sort(key=lambda item: (not item['selected'], -int(item['amount_cents'])))
-            return jsonify(code=0, generation=generation, version=record['version'], data=choices)
+            recommendation = []
+            if request.args.get('recommend') == '1' and not record['invoice_selection']:
+                recommendation = [item['id'] for item in suggest(choices, record['amount_cents'])]
+            return jsonify(code=0, generation=generation, version=record['version'], data=choices,
+                           recommendation=recommendation)
     except (OSError, RuntimeError, ValueError, sqlite3.Error) as exc:
         current_app.logger.warning('加载报销候选发票失败: %s', type(exc).__name__)
         return jsonify(code=1, msg='发票数据暂不可用，请稍后刷新'), 503
@@ -1013,7 +1020,7 @@ def personal_reimbursement_history(rid):
 
 @funds_bp.post('/api/records/<int:rid>/personal-reimbursement')
 def confirm_personal_reimbursement(rid):
-    from modules.invoices import personal_invoice_catalog, ensure_personal_invoice_keys
+    from modules.invoices import personal_invoice_catalog, ensure_personal_invoice_keys, payment_revision
 
     user = current_user()
     if not can_match_personal_invoices(user):
@@ -1028,12 +1035,16 @@ def confirm_personal_reimbursement(rid):
     except ValueError as exc:
         return jsonify(code=1, msg=str(exc)), 400
     invoice_ids = data.get('invoice_ids', [data.get('invoice_id')])
+    revisions = data.get('invoice_revisions')
     if operation != 'revoke':
         if (not isinstance(invoice_ids, list) or not 1 <= len(invoice_ids) <= 100
                 or any(not isinstance(value, str) or not value or len(value) > 4096 for value in invoice_ids)
                 or len(set(invoice_ids)) != len(invoice_ids)
                 or not isinstance(data.get('generation'), str)):
             return jsonify(code=1, msg='请刷新并选择 1 至 100 张不同的发票'), 400
+        if 'invoice_revisions' in data and (not isinstance(revisions, dict) or set(revisions) != set(invoice_ids)
+                or any(not isinstance(value, str) or len(value) != 64 for value in revisions.values())):
+            return jsonify(code=1, msg='发票核对信息不完整，请重新查找发票'), 400
 
     messages = {'confirm': '已登记个人报销', 'backfill': '已补录历史报销',
                 'correct': '已更正个人报销', 'revoke': '已撤销报销登记'}
@@ -1042,7 +1053,8 @@ def confirm_personal_reimbursement(rid):
         # commit. Revocation only releases existing allocations in the ledger.
         catalog = nullcontext((None, [])) if operation == 'revoke' else personal_invoice_catalog(user)
         with catalog as (generation, invoices), closing(get_funds_db()) as conn, conn:
-            if operation != 'revoke' and generation != data['generation']:
+            # Older clients only send a catalog version. Never relax their check.
+            if operation != 'revoke' and revisions is None and generation != data['generation']:
                 return jsonify(code=1, msg='发票数据已更新，请刷新核对'), 409
             conn.execute('BEGIN IMMEDIATE')
             row = conn.execute('SELECT * FROM records WHERE id=?', (rid,)).fetchone()
@@ -1064,15 +1076,28 @@ def confirm_personal_reimbursement(rid):
                     return jsonify(code=1, msg=str(exc)), 400
                 catalog_by_id = {item['id']: item for item in invoices}
                 selected = [catalog_by_id.get(invoice_id) for invoice_id in invoice_ids]
-                if any(item is None or item['submitter_id'] != owner['applicant_id'] for item in selected):
-                    return jsonify(code=1, msg='所选发票须属于同一申请人'), 409
+                linked = {item['invoice_key']: item['record_id'] for item in funds_reimbursements.allocated_invoices(conn)}
+                for invoice_id, item in zip(invoice_ids, selected):
+                    label = (item and item['invoice_number']) or os.path.basename(invoice_id)
+                    problem = None
+                    if not item:
+                        problem = '已移动或删除'
+                    elif item['submitter_id'] != owner['applicant_id']:
+                        problem = '提交人与申请人不一致'
+                    elif linked.get(item['personal_invoice_key'], rid) != rid:
+                        problem = '已关联其他报销记录'
+                    elif revisions is not None and payment_revision(item, live=True) != revisions[invoice_id]:
+                        current = {key: item[key] for key in ('amount_cents', 'date', 'vendor', 'invoice_number', 'status')}
+                        return jsonify(code=1, msg=f'发票 {label} 已变化，请重新核对',
+                                       conflict=invoice_id, current=current), 409
+                    if problem:
+                        return jsonify(code=1, msg=f'发票 {label} {problem}，请重新查找并核对', conflict=invoice_id), 409
                 cents = [int(item['amount_cents']) for item in selected]
                 if any(amount <= 0 for amount in cents) or sum(cents) != row['amount_cents']:
                     return jsonify(code=1, msg='所选发票金额合计须等于该笔支出'), 409
                 keys = ensure_personal_invoice_keys(invoice_ids)
                 if keys is None:
                     return jsonify(code=1, msg='发票文件已变更，请刷新核对'), 409
-                linked = {item['invoice_key']: item['record_id'] for item in funds_reimbursements.allocated_invoices(conn)}
                 if row['invoice_selection'] and (any(cents_value > 50000 for cents_value in cents)
                         or (operation != 'correct' and set(keys) != application_keys(conn, rid))):
                     return jsonify(code=1, msg='请使用已审核的申请发票，单张不得超过 500 元'), 409

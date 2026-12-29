@@ -91,7 +91,7 @@ window.BusinessUI = (() => {
         typeof controls === "function" ? controls(...args) : controls, () => fn.apply(this,args), report);
     };
   }
-  async function download(url, filename = "download") {
+  async function download(url, filename = "download", report = notify) {
     return action("download:"+url, document.activeElement?.matches("button,a") ? [document.activeElement] : [], async () => {
       const blob = await consume(url, {timeoutMs:180000}, async response => {
         if (!response.ok || /text\/html|application\/json/.test(response.headers.get("Content-Type") || "")) {
@@ -103,7 +103,7 @@ window.BusinessUI = (() => {
       const href = URL.createObjectURL(blob), link = document.createElement("a");
       link.href = href; link.download = filename; document.body.append(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(href), 60000);
-    });
+    }, report);
   }
   document.addEventListener("click", event => {
     const link = event.target.closest('a[data-download-name]');
