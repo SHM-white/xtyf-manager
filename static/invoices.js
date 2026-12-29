@@ -799,6 +799,25 @@ function initInvoiceActions() {
     selectInvoiceSort(event.currentTarget.value);
   });
   document.querySelector('[data-action="search-invoices"]')?.addEventListener('input', () => debounceSearch());
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.isComposing) return;
+    const searchInput = document.getElementById('searchInput');
+    if (!searchInput) return;
+    const focused = document.activeElement;
+    if (event.key === 'Escape' && event.target === searchInput && focused === searchInput && searchInput.value) {
+      event.preventDefault();
+      searchInput.value = '';
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (focused?.matches('input, textarea, select') || focused?.isContentEditable) return;
+    if (!searchInput.getClientRects().length || getComputedStyle(searchInput).visibility !== 'visible') return;
+    searchInput.focus();
+    if (document.activeElement !== searchInput) return;
+    event.preventDefault();
+    searchInput.select();
+  });
 
   const activeView = INVOICE_ALL_VIEW ? 'all' : 'mine';
   document.querySelectorAll('[data-action="change-invoice-view"]').forEach(button => {
