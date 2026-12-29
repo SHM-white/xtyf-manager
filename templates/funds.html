@@ -312,17 +312,17 @@
 <script src="{{ url_for('web_vendor', rel='bootstrap/bootstrap.bundle.min.js') }}"></script>
 
 <!-- ==================== 前端逻辑 ==================== -->
-<script>
-window.XTYF_USER = {
-  name: {{ me.name | tojson }},
-  username: {{ me.username | tojson }},
-  canReview: {{ can_review | tojson }},
-  personalReviewer: {{ (personal_reviewer or false) | tojson }},
-  canManageRecords: {{ can_manage_records | tojson }},
-  canMatchPersonalInvoices: {% if can_match_personal_invoices %}true{% else %}false{% endif %},
-  memberId: {{ me.id | tojson }},
-  reviewFilters: {{ (funds_review_filters or false) | tojson }}
-};
+<script type="application/json" id="funds-bootstrap">
+{{ {
+  'name': me.name,
+  'username': me.username,
+  'canReview': can_review,
+  'personalReviewer': personal_reviewer or false,
+  'canManageRecords': can_manage_records,
+  'canMatchPersonalInvoices': true if can_match_personal_invoices else false,
+  'memberId': me.id,
+  'reviewFilters': funds_review_filters or false
+} | tojson }}
 </script>
 <script src="{{ asset_url('workspace.js') }}"></script>
 <script src="{{ asset_url('money.js') }}"></script>

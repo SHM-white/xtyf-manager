@@ -1,3 +1,8 @@
+const invoicesBootstrapEl = document.getElementById('invoices-bootstrap');
+const invoicesBootstrap = JSON.parse(invoicesBootstrapEl.textContent);
+window.IS_FINANCE = invoicesBootstrap.IS_FINANCE || false;
+window.ME_NAME = invoicesBootstrap.ME_NAME || '';
+window.ME_ID = invoicesBootstrap.ME_ID;
 
 var App={currentPage:1,totalPages:1,selected:{},stats:null,searchTimer:null,_dupCache:null,sortBy:'date',sortOrder:'desc'};
 const invoiceLocation = globalThis.XTYFLocation || globalThis.location;
@@ -715,7 +720,6 @@ showToast('PDF金额刷新完成','success');
 });
 }
 
-window.IS_FINANCE=window.IS_FINANCE||false;window.ME_NAME=window.ME_NAME||'';
 const invoiceError = text => {
   if(document.getElementById('detailModal').open){
     const notice=document.getElementById('detError');

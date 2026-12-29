@@ -1,3 +1,5 @@
+const fundsBootstrapEl = document.getElementById('funds-bootstrap');
+window.XTYF_USER = JSON.parse(fundsBootstrapEl.textContent);
 
 function escText(value) {
   return BusinessUI.escape(value);

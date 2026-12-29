@@ -17,7 +17,9 @@
   {% if clarity %}<link rel="stylesheet" href="{{ asset_url('clarity/finance.css') }}">{% endif %}
 </head>
 <body class="ux-invoices ws-app{% if not is_finance %} member{% endif %}">
-<script>window.IS_FINANCE={{ is_finance|tojson }};window.ME_NAME={{ me.name|tojson }};window.ME_ID={{ me.id|tojson }};</script>
+<script type="application/json" id="invoices-bootstrap">
+{{ {'IS_FINANCE': is_finance, 'ME_NAME': me.name, 'ME_ID': me.id} | tojson }}
+</script>
 
 {% include "_workspace_sidebar.html" %}
 <div class="workspace-main">
