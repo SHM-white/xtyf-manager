@@ -287,7 +287,59 @@ function syncBoardQuery() {
   if (search !== location.search) history.replaceState(null, "", location.pathname + search + location.hash);
 }
 
+async function runTaskHealthCheck(button) {
+  const dialog = document.getElementById("task-health-dialog");
+  if (!dialog || dialog.open || button.disabled) return;
+
+  const status = document.getElementById("task-health-status");
+  const results = document.getElementById("task-health-results");
+  const findings = document.getElementById("task-health-findings");
+  results.hidden = true;
+  status.textContent = "正在检查任务图…";
+  dialog.showModal();
+  button.disabled = true;
+
+  try {
+    const url = "/api/tasks/health";
+    const response = typeof window.BusinessUI?.fetch === "function"
+      ? await window.BusinessUI.fetch(url)
+      : await fetch(url);
+    let report = response;
+    if (typeof response?.json === "function") {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      report = await response.json();
+    }
+
+    const overdueCounts = Object.values(report.overdue_by_owner).map(
+      (group) => Array.isArray(group) ? group.length : group,
+    );
+    const overdueCount = overdueCounts.every(Number.isInteger)
+      ? overdueCounts.reduce((total, count) => total + count, 0)
+      : "—";
+    document.getElementById("task-health-summary").textContent =
+      `任务 ${report.task_count} · 依赖 ${report.dependency_count} · 错误 ${report.error_count} · 警告 ${report.warning_count}`;
+    document.getElementById("task-health-schedule").textContent =
+      `关键路径长度 ${report.critical_path_ids.length} · 逾期任务 ${overdueCount}`;
+
+    findings.textContent = "";
+    for (const finding of report.findings.slice(0, 8)) {
+      const item = document.createElement("li");
+      const severity = finding.severity === "error" ? "错误" : "警告";
+      item.textContent = `${severity} · 任务 #${finding.task_id} · ${finding.code} · ${finding.message}`;
+      findings.appendChild(item);
+    }
+    status.textContent = findings.childElementCount ? "" : "未发现问题。";
+    results.hidden = false;
+  } catch {
+    status.textContent = "任务图检查失败，请重试。";
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function bindBoard() {
+  const healthButton = document.getElementById("task-health-check");
+  healthButton?.addEventListener("click", () => runTaskHealthCheck(healthButton));
   const target = document.getElementById("board");
   if (!target) return;
   const query = new URLSearchParams(location.search);
