@@ -51,4 +51,4 @@
 {% if not me.must_change_password %}{% set intro_listing = true %}{% include "_member_introductions.html" %}{% endif %}
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', filename='member-introductions.js') }}"></script><script src="{{ url_for('static', filename='discussions.js') }}"></script>{% endblock %}
+<script src="{{ asset_url('member-introductions.js') }}"></script><script src="{{ asset_url('discussions.js') }}"></script>{% endblock %}
