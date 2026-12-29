@@ -1314,6 +1314,40 @@
     refresh().catch(err => setFeedback(err.message, true));
   });
 
+  const searchInputIds = ['quest-filter-q', 'delivery-filter-q', 'user-filter-q', 'log-filter-q', 'guild-redemption-search'];
+
+  function isVisible(el) {
+    return el && el.getClientRects().length > 0
+      && getComputedStyle(el).visibility !== 'hidden'
+      && getComputedStyle(el).visibility !== 'collapse';
+  }
+
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.isComposing) return;
+    const focused = document.activeElement;
+
+    if (event.key === 'Escape') {
+      if (focused instanceof HTMLInputElement && searchInputIds.includes(focused.id)
+        && event.target === focused && focused.value) {
+        event.preventDefault();
+        focused.value = '';
+        focused.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      return;
+    }
+
+    if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (focused?.matches('input, textarea, select') || focused?.isContentEditable) return;
+
+    const search = searchInputIds.map(id => document.getElementById(id))
+      .find(el => el instanceof HTMLInputElement && isVisible(el));
+    if (!search) return;
+    search.focus();
+    if (document.activeElement !== search) return;
+    event.preventDefault();
+    search.select();
+  });
+
   ['quest-filter-q', 'quest-filter-status', 'quest-filter-mark'].forEach(id => {
     document.getElementById(id).addEventListener('input', () => state && renderQuests());
   });
