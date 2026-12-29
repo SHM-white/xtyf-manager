@@ -14,3 +14,48 @@ function priorityCell(priority) {
   const level = { 高: "high", 中: "mid", 低: "low" }[priority] || "mid";
   return `<span class="prio prio-${level}"><i class="dot"></i>${esc(priority)}</span>`;
 }
+
+const systemHealthButton = document.getElementById("system-health-open");
+if (systemHealthButton) {
+  const dialog = document.getElementById("system-health-dialog");
+  const summary = document.getElementById("system-health-summary");
+  const findingsList = document.getElementById("system-health-findings");
+  const sources = [["任务", dialog.dataset.taskUrl], ["成员", dialog.dataset.memberUrl]];
+  const severityOrder = new Map([["critical", 0], ["error", 1], ["warning", 2], ["info", 3]]);
+  let healthRequest;
+
+  systemHealthButton.addEventListener("click", async () => {
+    healthRequest?.abort();
+    healthRequest = new AbortController();
+    const { signal } = healthRequest;
+    summary.textContent = "正在检查任务和成员…";
+    findingsList.textContent = "";
+    findingsList.hidden = true;
+    dialog.showModal();
+
+    const results = await Promise.allSettled(sources.map(async ([, url]) => {
+      const response = await fetch(url, { headers: { Accept: "application/json" }, signal });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const report = await response.json();
+      if (!Array.isArray(report.findings)) throw new Error("Missing findings");
+      return report.findings;
+    }));
+    if (signal.aborted) return;
+
+    const findings = [];
+    summary.textContent = results.map((result, index) => {
+      const [label] = sources[index];
+      if (result.status === "rejected") return `${label}检查失败`;
+      for (const finding of result.value) findings.push({ label, finding });
+      return `${label}：${result.value.length} 项问题`;
+    }).join(" · ");
+
+    findings.sort((a, b) => (severityOrder.get(a.finding.severity) ?? 4) - (severityOrder.get(b.finding.severity) ?? 4));
+    for (const { label, finding } of findings.slice(0, 5)) {
+      const item = document.createElement("li");
+      item.textContent = `${label}：${finding.message || finding.code}`;
+      findingsList.append(item);
+    }
+    findingsList.hidden = !findings.length;
+  });
+}
