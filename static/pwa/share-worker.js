@@ -20,15 +20,16 @@
     if (!reader) throw new Error('Missing share data');
     const chunks = [];
     let size = 0;
-    while (true) {
-      const {done, value} = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > maxRequestBytes) {
-        reader.cancel().catch(() => {});
-        return null;
+    try {
+      while (true) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > maxRequestBytes) return null;
+        chunks.push(value);
       }
-      chunks.push(value);
+    } finally {
+      reader.releaseLock();
     }
     return new Response(new Blob(chunks), {headers: {'Content-Type': type}}).formData();
   }
@@ -79,7 +80,12 @@
     let candidate;
     try {
       const form = await readForm(request, type);
-      if (!form) return redirect(request, 'size');
+      if (!form) {
+        // The share target receives navigation uploads. Locally constructed
+        // FormData has its own producer: Node 24 can enqueue after cancellation.
+        if (request.mode === 'navigate') request.body?.cancel().catch(() => {});
+        return redirect(request, 'size');
+      }
       const fields = [...form.entries()];
       if (fields.length !== 1 || fields[0][0] !== 'images' || !(fields[0][1] instanceof File)) {
         return redirect(request, 'format');

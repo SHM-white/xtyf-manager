@@ -26,6 +26,12 @@ Cache Storage 由公共资源许可表控制。
 
 扫码清单、交付及进度草稿、用户主动保存的收藏使用本站的 IndexedDB。`/pwa/device-account` 用 `no-store` 返回当前有效会话的匿名标识，切换账号或退出后清理该库的前一账号记录。模式切换、关窗口和显式应用更新保留当前账号数据。照片分享由 Worker 接收发往 `/pwa/share` 的系统请求，照片先存入同一设备，用户选中待交付委托后再移入草稿。
 
+### 图片分享与超限处理
+
+系统分享仅接收一张不超过 5 MiB 的 PNG、JPEG 或 WebP 图片。整个表单另留 64 KiB 给字段和分隔符。浏览器导航上传的请求体超过上限时，Worker 停止读取并取消上传。缺少 `Content-Length` 时按收到的字节数判断。拒绝超限图片后可以直接重新分享。
+
+在 Node 24 中，本地创建的 `FormData` 请求取消后，编码器仍会尝试写入。读取结束、超限或断流时，接收程序都释放读取锁。只有浏览器的导航请求才需要取消上传。分别用 Node 22 和 24 运行 `node --unhandled-rejections=strict --test tests/js/pwa_share.test.cjs`。浏览器验证入口为 `node tests/browser/pwa.cjs`。
+
 ## 配置与部署检查
 
 | 变量 | 默认 | 用途 |
