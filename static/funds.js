@@ -25,6 +25,7 @@ var recordFilters = {ft:'record_type',freview:'review_status',fkw:'keyword',fami
 var fundsPage = 1, fundsPageSize = 50, fundsTotalPages = 1;
 var fundsCreate = null, fundsCreateBusy = false, fundsFormRequest = null;
 var recordsRequest = 0, recordsAbort = null, recordsInactive = false;
+var fundsPageInitialized = false;
 window.addEventListener('pagehide', function(){
   recordsInactive = true; recordsRequest++;
   if(recordsAbort)recordsAbort.abort();
@@ -33,7 +34,38 @@ window.addEventListener('pageshow', function(event){
   if(event.persisted && recordsInactive){recordsInactive=false;reload();}
 });
 
-document.addEventListener('DOMContentLoaded', function(){
+function initializeFundsPage() {
+  if (fundsPageInitialized) return;
+  fundsPageInitialized = true;
+
+  function bindClick(selector, handler) {
+    document.querySelectorAll(selector).forEach(element => {
+      element.addEventListener('click', () => handler(element));
+    });
+  }
+
+  bindClick('[data-action="funds-ledger-repair"]', repairFundsLedger);
+  bindClick('[data-action="funds-export"]', () => doExport());
+  bindClick('[data-action="funds-audit"]', runFundsAudit);
+  bindClick('#refreshPersonalInvoices', refreshPersonalInvoices);
+  bindClick('[data-action="funds-reset-filters"]', () => resetF());
+  bindClick('[data-action="funds-retry-list"]', () => reload());
+  bindClick('#funds-records [data-sort]', header => setSort(header.dataset.sort));
+  bindClick('#funds-pagination [data-page-delta]', button => goFundsPage(Number(button.dataset.pageDelta)));
+  bindClick('[data-action="funds-clear-form"]', () => clearF());
+  bindClick('#t-charts [data-chart]', button => loadChart(button.dataset.chart, button));
+  bindClick('[data-action="funds-save-edit"]', () => saveE());
+
+  document.getElementById('funds-page-size').addEventListener('change', event => {
+    changeFundsPageSize(event.currentTarget.value);
+  });
+  document.getElementById('addF').addEventListener('submit', event => {
+    event.preventDefault();
+    handleAdd(event);
+  });
+  document.getElementById('aT').addEventListener('change', () => toggleF());
+  document.getElementById('aSelfFunded')?.addEventListener('change', () => toggleF());
+
   edM = new bootstrap.Modal('#editMd');
   document.getElementById('aDt').value = new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
   document.getElementById('aApplicant').value = ME_NAME;
@@ -53,7 +85,7 @@ document.addEventListener('DOMContentLoaded', function(){
       loadStats();
     }
   });
-});
+}
 
 function renderFundsCreate(message) {
   var entries = fundsCreate.pending();
@@ -885,4 +917,10 @@ async function runFundsAudit(button) {
     dialog.removeAttribute('aria-busy');
     button.disabled = false;
   }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initializeFundsPage, {once: true});
+} else {
+  initializeFundsPage();
 }
