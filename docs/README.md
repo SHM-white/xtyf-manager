@@ -48,6 +48,7 @@
 
 ## 可靠性与运维准备
 
+- [历史报销补录与项目发票打包验收](verification/finance-2026-12-29.md)记录了选票、金额、权限、分配及下载的本地测试。
 - [来源识别、进度连接与部署自检](operations/reliability-boundaries.md)：默认关闭的可信代理、发票轮询与旧 SSE 额度。
 - [恢复演练与治理准备](operations/recovery-and-governance.md)：停写恢复、时间语义、密钥、留存、告警及现场待确认事项。
 - [剩余可靠性验收](verification/remaining-reliability-2026-10-25.md)：本地提交、首次失败、回归结果与依赖公告。
