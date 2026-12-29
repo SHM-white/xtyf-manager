@@ -8,6 +8,7 @@
 - [x] T142：添加 `/api/invoices/audit` 发票健康检查弹窗。
 - [x] T156：优化任务创建弹窗的响应式表单、滚动区域和操作栏。
 - [x] 资金页分页已接入。
+- [x] T180（`static/invoices.js`、`static/assets.js`、`static/manage-members.js`、`static/task-board.js`）和 T193（`static/funds.js`、`static/manage.js`）：检查弹窗加载时设置 `aria-busy`、防止重复点击，关闭后恢复焦点。T199：资产、成员和任务看板的检查弹窗通过 `role="status"` 和 `aria-live="polite"` 向屏幕阅读器播报加载和完成状态。
 
 ## 2026-12-29 Window #2
 

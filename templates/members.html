@@ -14,7 +14,7 @@
     <button class="btn" type="button" id="member-audit-btn" aria-haspopup="dialog">名册检查</button>
     <dialog id="member-audit-dialog" aria-labelledby="member-audit-title">
       <h2 id="member-audit-title">成员名册检查</h2>
-      <p id="member-audit-summary" role="status"></p>
+      <p id="member-audit-summary" role="status" aria-live="polite"></p>
       <ol id="member-audit-findings"></ol>
       <form method="dialog" class="toolbar">
         <a class="btn" data-download-name="member-audit.csv" href="/api/members/audit?format=csv">下载检查 CSV</a>
