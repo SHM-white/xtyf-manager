@@ -24,7 +24,7 @@ from datetime import datetime
 
 from flask import current_app, Blueprint, g, jsonify, redirect, render_template, request, send_file
 
-from common import current_user, get_db, now_str
+from common import current_user, get_db, login_required, now_str
 from modules.security import has_permission
 from modules.money import to_cents, format_cents, money_fields, money_json
 from modules.csv_security import safe_csv_cell
@@ -33,7 +33,7 @@ from modules.funds_revisions import migrate as migrate_funds_revisions
 from modules.funds_requests import migrate as migrate_funds_requests, valid_request_id, fingerprint
 from modules.task_validation import InvalidIdError, parse_id
 from modules.invoice_storage import InvoiceFileLock
-from modules import funds_ledger, funds_reimbursements
+from modules import funds_audit, funds_ledger, funds_reimbursements
 
 # ---- 数据目录：默认 <项目>/data/funds，可用环境变量 FUNDS_DIR 覆盖 ----
 FUNDS_DIR = os.environ.get(
@@ -1175,6 +1175,25 @@ def export_csv():
     buf.seek(0)
     return send_file(buf, mimetype="text/csv", as_attachment=True,
                      download_name=f'funds_{datetime.now():%Y%m%d}.csv')
+
+
+@funds_bp.route("/api/audit", methods=["GET"])
+@login_required
+def audit_ledger():
+    if not can_review(current_user()):
+        return jsonify(ok=False, code=403, msg="只有资金审核人可以查看一致性检查结果"), 403
+
+    with closing(get_funds_db()) as conn:
+        rows = conn.execute("SELECT * FROM records ORDER BY id").fetchall()
+    summary = funds_audit.audit_records([dict(row) for row in rows])
+    findings = summary.pop("findings")
+    ok = summary.pop("ok")
+
+    if request.args.get("format") == "csv":
+        content = funds_audit.export_findings_csv(findings)
+        return send_file(io.BytesIO(content.encode("utf-8-sig")), mimetype="text/csv",
+                         as_attachment=True, download_name="funds-audit.csv")
+    return jsonify(ok=ok, findings=findings, summary=summary)
 
 
 @funds_bp.route("/api/stats")

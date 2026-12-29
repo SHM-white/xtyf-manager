@@ -833,3 +833,42 @@ function initializeApplicationInvoices() {
     notice.hidden = false;
   }
 }
+
+async function runFundsAudit(button) {
+  const dialog = document.getElementById('funds-audit-dialog');
+  const status = document.getElementById('funds-audit-summary');
+  const list = document.getElementById('funds-audit-findings');
+  const download = document.getElementById('funds-audit-download');
+  status.textContent = '正在检查资金台账…';
+  list.replaceChildren();
+  list.hidden = download.hidden = true;
+  dialog.showModal();
+  button.disabled = true;
+
+  const unavailable = '暂时无法完成一致性检查，请稍后重试。';
+  try {
+    const response = await BusinessUI.fetch('/funds/api/audit', {cache: 'no-store'});
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !Array.isArray(result?.findings)) {
+      status.textContent = result?.msg || unavailable;
+      return;
+    }
+
+    const {findings, summary} = result;
+    status.textContent = `共 ${findings.length} 项问题，${summary.error_count} 项错误，${summary.warning_count} 项警告。`;
+    findings.sort((a, b) => Number(b.severity === 'error') - Number(a.severity === 'error'));
+    for (const finding of findings.slice(0, 5)) {
+      const item = document.createElement('li');
+      const severity = finding.severity === 'error' ? '错误' : '警告';
+      const record = finding.record_id == null ? '' : ` · 记录 #${finding.record_id}`;
+      item.textContent = `${severity}${record}：${finding.message}`;
+      list.append(item);
+    }
+    list.hidden = findings.length === 0;
+    download.hidden = false;
+  } catch {
+    status.textContent = unavailable;
+  } finally {
+    button.disabled = false;
+  }
+}

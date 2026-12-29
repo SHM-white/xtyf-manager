@@ -43,6 +43,7 @@ from modules.asset_supplier_jobs import start_supplier_refresh_worker
 from modules.discussions import discussions_bp
 from modules.collaboration_schema import migrate as migrate_collaboration
 from modules.task_api import bp as task_api_bp
+from modules.task_graph_audit import audit_task_graph, export_graph_findings_csv
 from modules.task_mutations import PRIORITIES as TASK_PRIORITIES, STATUSES as TASK_STATUSES
 from modules.task_attachments import bp as task_attachments_bp
 from modules.task_progress import bp as task_progress_bp
@@ -631,6 +632,17 @@ def tasks():
     return render_template("board.html", me=current_user(), page="tasks", role_names=ROLE_NAMES, association_web=True,
                            statuses=STATUSES, priorities=PRIORITIES, task_type=task_type,
                            project_id=project_id if task_type == 'daily' else '')
+
+
+@app.route("/api/tasks/health", methods=["GET"])
+@manager_required
+def task_health():
+    result = audit_task_graph(get_db())
+    if request.args.get("format") == "csv":
+        content = export_graph_findings_csv(result["findings"])
+        return Response("\ufeff" + content, mimetype="text/csv",
+                        headers={"Content-Disposition": 'attachment; filename="task-health.csv"'})
+    return jsonify(result)
 
 
 @app.route("/account")
