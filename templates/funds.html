@@ -3,22 +3,22 @@
 {% set clarity = me and me.workspace_layout == 'clarity' %}
 <html lang="zh-CN" {% include "_theme_attributes.html" %}>
 <head>
-<link rel="icon" href="{{ url_for('static', filename='pwa/icon-192.png') }}">
+<link rel="icon" href="{{ asset_url('pwa/icon-192.png') }}">
 <meta charset="UTF-8">
 {% include "_security_head.html" %}
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>巡天御风 - 资金管理系统</title>
 <link rel="stylesheet" href="{{ url_for('web_vendor', rel='bootstrap/bootstrap.min.css') }}">
 <link rel="stylesheet" href="{{ url_for('web_vendor', rel='bootstrap-icons/bootstrap-icons.min.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='funds.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='ui.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='clarity/workspace.css' if clarity else 'workspace.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='apple.css') }}">
+<link rel="stylesheet" href="{{ asset_url('funds.css') }}">
+<link rel="stylesheet" href="{{ asset_url('ui.css') }}">
+<link rel="stylesheet" href="{{ asset_url('clarity/workspace.css' if clarity else 'workspace.css') }}">
+<link rel="stylesheet" href="{{ asset_url('apple.css') }}">
 <style>#funds-pagination[hidden] { display: none !important; }</style>
-  <link rel="stylesheet" href="{{ url_for('static', filename='clarity/controls.css' if clarity else 'classic.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='themes.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('clarity/controls.css' if clarity else 'classic.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('themes.css') }}">
 <meta name="theme-color" content="{{ '#0b0b0c' if me.ui_theme == 'dark' else '#f5f5f7' }}">
-  {% if clarity %}<link rel="stylesheet" href="{{ url_for('static', filename='clarity/finance.css') }}">{% endif %}
+  {% if clarity %}<link rel="stylesheet" href="{{ asset_url('clarity/finance.css') }}">{% endif %}
 </head>
 <body class="ux-funds ws-app">
 
@@ -324,11 +324,11 @@ window.XTYF_USER = {
   reviewFilters: {{ (funds_review_filters or false) | tojson }}
 };
 </script>
-<script src="{{ url_for('static', filename='workspace.js') }}"></script>
-<script src="{{ url_for('static', filename='money.js') }}"></script>
-<script src="{{ url_for('static', filename='funds-create.js') }}"></script>
-<script src="{{ url_for('static', filename='funds.js') }}"></script>
-{% if can_match_personal_invoices %}<script src="{{ url_for('static', filename='funds-reimbursements.js') }}"></script>{% endif %}
+<script src="{{ asset_url('workspace.js') }}"></script>
+<script src="{{ asset_url('money.js') }}"></script>
+<script src="{{ asset_url('funds-create.js') }}"></script>
+<script src="{{ asset_url('funds.js') }}"></script>
+{% if can_match_personal_invoices %}<script src="{{ asset_url('funds-reimbursements.js') }}"></script>{% endif %}
 <div id="funds-feedback" class="ux-toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>

@@ -111,22 +111,22 @@
 {% endblock %}
 {% block scripts %}
 {% if task_type == 'daily' %}
-<script src="{{ url_for('static', filename='daily-images.js') }}"></script><script src="{{ url_for('static', filename='daily-projects.js') }}"></script>
+<script src="{{ asset_url('daily-images.js') }}"></script><script src="{{ asset_url('daily-projects.js') }}"></script>
 {% else %}
-<script src="{{ url_for('static', filename='app.js') }}"></script>
-<script src="{{ url_for('static', filename='ui-dialog.js') }}"></script>
-<script src="{{ url_for('static', filename='task-tree.js') }}"></script>
-<script src="{{ url_for('static', filename='task-tree-interactions.js') }}"></script>
-<script src="{{ url_for('static', filename='task-board.js') }}"></script>
-<script src="{{ url_for('static', filename='task-timeline.js') }}"></script>
-<script src="{{ url_for('static', filename='task-history.js') }}"></script>
-<script src="{{ url_for('static', filename='task-progress.js') }}"></script>
-<script src="{{ url_for('static', filename='task-date-defaults.js') }}"></script>
-<script src="{{ url_for('static', filename='task-modal.js') }}"></script>
-<script src="{{ url_for('static', filename='task-mail-link.js') }}"></script>
+<script src="{{ asset_url('app.js') }}"></script>
+<script src="{{ asset_url('ui-dialog.js') }}"></script>
+<script src="{{ asset_url('task-tree.js') }}"></script>
+<script src="{{ asset_url('task-tree-interactions.js') }}"></script>
+<script src="{{ asset_url('task-board.js') }}"></script>
+<script src="{{ asset_url('task-timeline.js') }}"></script>
+<script src="{{ asset_url('task-history.js') }}"></script>
+<script src="{{ asset_url('task-progress.js') }}"></script>
+<script src="{{ asset_url('task-date-defaults.js') }}"></script>
+<script src="{{ asset_url('task-modal.js') }}"></script>
+<script src="{{ asset_url('task-mail-link.js') }}"></script>
 {% endif %}
-{% if task_type == 'daily' %}<script src="{{ url_for('static', filename='task-date-defaults.js') }}"></script>{% endif %}
-<script src="{{ url_for('static', filename='task-create-form.js') }}"></script>
-<script src="{{ url_for('static', filename='daily-project-editor.js') }}"></script>
-<script src="{{ url_for('static', filename='task-center.js') }}"></script>
+{% if task_type == 'daily' %}<script src="{{ asset_url('task-date-defaults.js') }}"></script>{% endif %}
+<script src="{{ asset_url('task-create-form.js') }}"></script>
+<script src="{{ asset_url('daily-project-editor.js') }}"></script>
+<script src="{{ asset_url('task-center.js') }}"></script>
 {% endblock %}

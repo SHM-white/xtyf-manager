@@ -101,12 +101,12 @@
 </section>
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', filename='app.js') }}"></script>
-<script src="{{ url_for('static', filename='ui-dialog.js') }}"></script>
-<script src="{{ url_for('static', filename='task-tree.js') }}"></script>
-<script src="{{ url_for('static', filename='task-board.js') }}"></script>
-<script src="{{ url_for('static', filename='task-history.js') }}"></script>
-<script src="{{ url_for('static', filename='task-modal.js') }}"></script>
-<script src="{{ url_for('static', filename='manage.js') }}"></script>
-<script src="{{ url_for('static', filename='manage-members.js') }}"></script>
+<script src="{{ asset_url('app.js') }}"></script>
+<script src="{{ asset_url('ui-dialog.js') }}"></script>
+<script src="{{ asset_url('task-tree.js') }}"></script>
+<script src="{{ asset_url('task-board.js') }}"></script>
+<script src="{{ asset_url('task-history.js') }}"></script>
+<script src="{{ asset_url('task-modal.js') }}"></script>
+<script src="{{ asset_url('manage.js') }}"></script>
+<script src="{{ asset_url('manage-members.js') }}"></script>
 {% endblock %}
