@@ -679,6 +679,29 @@ def asset_audit():
     return jsonify(result)
 
 
+# Read the invoice snapshot without running write/scan maintenance.
+@app.route("/api/invoices/audit", methods=["GET"], endpoint="invoices.invoice_audit")
+@login_required
+def invoice_audit():
+    from modules.invoice_audit import audit_invoice_catalog, export_invoice_findings_csv
+    from modules.invoices import _is_finance, _read_invoice_snapshot
+
+    user = current_user()
+    if not _is_finance(user):
+        return jsonify(error="无权限"), 403
+
+    records = _read_invoice_snapshot(user)
+    if records is None:
+        return jsonify(error="发票目录暂不可用"), 503
+    entries = [dict(record, filename=record.get("rel_path") or record["filename"]) for record in records]
+    result = audit_invoice_catalog(entries)
+    if request.args.get("format") == "csv":
+        content = export_invoice_findings_csv(result["findings"])
+        return Response("\ufeff" + content, mimetype="text/csv",
+                        headers={"Content-Disposition": 'attachment; filename="invoice-audit.csv"'})
+    return jsonify(result)
+
+
 @app.route("/account")
 @login_required
 def account():

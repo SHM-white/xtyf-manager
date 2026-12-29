@@ -795,10 +795,86 @@ async function loadInvoiceOwners(){
 }
 
 document.getElementById('buTbody').addEventListener('input',event=>{if(event.target.matches('[class^="bu-amount-"]'))validateInvoiceAmounts();});
+
+async function showInvoiceAudit() {
+  const response = await BusinessUI.fetch('/api/invoices/audit');
+  if (response.status === 403) throw new Error('没有权限执行发票健康检查');
+  const result = response.ok ? await response.json().catch(() => null) : null;
+  if (!Array.isArray(result?.findings)) throw new Error('发票健康检查加载失败，请重试');
+
+  const totals = document.createElement('dl');
+  for (const [label, value] of [
+    ['检查结果', result.ok ? '通过' : '未通过'],
+    ['发票数量', result.count],
+    ['错误', result.error_count],
+    ['警告', result.warning_count],
+    ['总金额', `¥${result.total_amount}`],
+  ]) {
+    const term = document.createElement('dt');
+    term.textContent = label;
+    const description = document.createElement('dd');
+    description.textContent = value;
+    totals.append(term, description);
+  }
+
+  const summary = document.getElementById('invoiceAuditSummary');
+  summary.replaceChildren(totals);
+  for (const [title, amounts] of [['按类别汇总', result.by_category], ['按状态汇总', result.by_status]]) {
+    const heading = document.createElement('h3');
+    heading.textContent = title;
+    const list = document.createElement('ul');
+    for (const [label, cents] of Object.entries(amounts)) {
+      const item = document.createElement('li');
+      item.textContent = `${label || '未填写'} · ¥${(cents / 100).toFixed(2)}`;
+      list.append(item);
+    }
+    if (!list.childElementCount) {
+      const item = document.createElement('li');
+      item.textContent = '暂无数据';
+      list.append(item);
+    }
+    summary.append(heading, list);
+  }
+
+  const findings = document.getElementById('invoiceAuditFindings');
+  if (result.findings.length) {
+    const table = document.createElement('table');
+    const head = document.createElement('thead');
+    const heading = document.createElement('tr');
+    for (const label of ['代码', '级别', '文件名', '说明']) {
+      const cell = document.createElement('th');
+      cell.scope = 'col';
+      cell.textContent = label;
+      heading.append(cell);
+    }
+    head.append(heading);
+    const body = document.createElement('tbody');
+    for (const {code, severity, filename, message} of result.findings) {
+      const row = document.createElement('tr');
+      for (const value of [code, severity === 'error' ? '错误' : '警告', filename, message]) {
+        const cell = document.createElement('td');
+        cell.textContent = value;
+        row.append(cell);
+      }
+      body.append(row);
+    }
+    table.append(head, body);
+    findings.replaceChildren(table);
+  } else {
+    const empty = document.createElement('p');
+    empty.textContent = '未发现问题';
+    findings.replaceChildren(empty);
+  }
+
+  document.getElementById('invoiceAuditExportError').textContent = '';
+  openInvoiceDialog('invoiceAuditDialog');
+}
+
 const invoiceDialogClosers={
   statsModal:()=>StatsModal.close(),detailModal:()=>DetailModal.close(),
   batchUploadModal:()=>BUModal.close(),delDupModal:()=>DelDupModal.close(),
   invoiceJobModal:()=>closeInvoiceDialog('invoiceJobModal'),
+  invoiceAuditDialog:()=>closeInvoiceDialog('invoiceAuditDialog'),
   invoiceCorrectionModal:()=>InvoiceCorrections.closeCorrection(),
   invoiceTrashModal:()=>InvoiceCorrections.closeTrash()
 };
@@ -815,6 +891,17 @@ Object.entries(invoiceDialogClosers).forEach(([id,close])=>{
   dialog.addEventListener('close',()=>{if(!dialog.open){const trigger=invoiceDialogFocus.get(dialog);if(trigger?.isConnected)trigger.focus();}});
 });
 document.querySelector('[data-close-invoice-job]')?.addEventListener('click',()=>closeInvoiceDialog('invoiceJobModal'));
+document.getElementById('invoiceAuditOpen')?.addEventListener('click', BusinessUI.guard(
+  showInvoiceAudit, 'invoice-audit', () => invoiceOpeningControls('#invoiceAuditOpen'), invoiceError
+));
+document.getElementById('invoiceAuditClose')?.addEventListener('click', invoiceDialogClosers.invoiceAuditDialog);
+document.getElementById('invoiceAuditExport')?.addEventListener('click', BusinessUI.guard(
+  () => {
+    document.getElementById('invoiceAuditExportError').textContent = '';
+    return BusinessUI.download('/api/invoices/audit?format=csv', 'invoice-audit.csv');
+  }, 'invoice-audit-export', '#invoiceAuditExport',
+  message => { document.getElementById('invoiceAuditExportError').textContent = message; }
+));
 document.addEventListener('click',event=>{invoiceClickedTrigger=event.target.closest('button,[data-invoice-detail],#dropZone');},true);
 
 let invoiceUploadSelection = [];

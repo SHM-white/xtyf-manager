@@ -120,6 +120,7 @@
   <button type="button" class="finance-only" id="invoiceTrashOpen" aria-haspopup="dialog">回收站</button>
   {% endif %}
   <button type="button" class="finance-only" onclick="organizeFiles()" id="organizeBtn">整理文件</button>
+  <button type="button" class="finance-only" id="invoiceAuditOpen" aria-haspopup="dialog">发票健康检查</button>
   <button type="button" class="finance-only" onclick="refreshPDF()" id="refreshBtn">刷新PDF金额</button>
 </div>
 {% endif %}
@@ -168,6 +169,9 @@
 {% if not clarity %}
 <button class="text-btn finance-only" onclick="scanDuplicates()">查重</button>
 <button class="text-btn finance-only" onclick="organizeFiles()">整理文件</button>
+{% if is_finance %}
+<button type="button" class="text-btn finance-only" id="invoiceAuditOpen" aria-haspopup="dialog">发票健康检查</button>
+{% endif %}
 {% endif %}
 </div>
 
@@ -317,6 +321,13 @@
 {% endif %}
 <div class="toast" id="toast"></div>
 {% if is_finance %}
+<dialog class="modal" id="invoiceAuditDialog" aria-modal="true" aria-labelledby="invoiceAuditTitle"><div class="modal-content wide">
+<div class="modal-header"><h2 id="invoiceAuditTitle">发票健康检查</h2><button class="modal-close" type="button" id="invoiceAuditClose" aria-label="关闭">&times;</button></div>
+<div id="invoiceAuditSummary"></div>
+<button type="button" id="invoiceAuditExport">导出检查结果 CSV</button>
+<p id="invoiceAuditExportError" role="alert"></p>
+<div class="table-wrap" id="invoiceAuditFindings"></div>
+</div></dialog>
 <dialog class="modal" id="invoiceJobModal" aria-modal="true" aria-labelledby="invoiceJobModalTitle"><div class="modal-content">
 <div class="modal-header"><h2 id="invoiceJobModalTitle">任务结果</h2><button class="modal-close" type="button" data-close-invoice-job aria-label="关闭">&times;</button></div>
 <p id="invoiceJobResultMessage"></p>
