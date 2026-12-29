@@ -38,11 +38,11 @@ function invoiceOpeningControls(selector) {
   invoiceDialogTrigger=invoiceClickedTrigger||document.activeElement;
   return document.querySelectorAll(selector);
 }
-function openInvoiceDialog(id) {
+function openInvoiceDialog(id, trigger) {
   const dialog=document.getElementById(id);
   if(dialog.open)return;
-  invoiceDialogFocus.set(dialog,invoiceDialogTrigger||document.activeElement);
-  invoiceDialogTrigger=null;
+  invoiceDialogFocus.set(dialog,trigger||invoiceDialogTrigger||document.activeElement);
+  if(!trigger)invoiceDialogTrigger=null;
   clearTimeout(App._toastTimer);document.getElementById('toast').classList.remove('show');
   BusinessUI.toast?.hide();
   dialog.showModal();
@@ -796,7 +796,7 @@ async function loadInvoiceOwners(){
 
 document.getElementById('buTbody').addEventListener('input',event=>{if(event.target.matches('[class^="bu-amount-"]'))validateInvoiceAmounts();});
 
-async function showInvoiceAudit() {
+async function showInvoiceAudit(button) {
   const response = await BusinessUI.fetch('/api/invoices/audit');
   if (response.status === 403) throw new Error('没有权限执行发票健康检查');
   const result = response.ok ? await response.json().catch(() => null) : null;
@@ -867,14 +867,14 @@ async function showInvoiceAudit() {
   }
 
   document.getElementById('invoiceAuditExportError').textContent = '';
-  openInvoiceDialog('invoiceAuditDialog');
+  openInvoiceDialog('invoiceAuditDialog', button);
 }
 
 const invoiceDialogClosers={
   statsModal:()=>StatsModal.close(),detailModal:()=>DetailModal.close(),
   batchUploadModal:()=>BUModal.close(),delDupModal:()=>DelDupModal.close(),
   invoiceJobModal:()=>closeInvoiceDialog('invoiceJobModal'),
-  invoiceAuditDialog:()=>closeInvoiceDialog('invoiceAuditDialog'),
+  invoiceAuditDialog:()=>document.getElementById('invoiceAuditDialog').close(),
   invoiceCorrectionModal:()=>InvoiceCorrections.closeCorrection(),
   invoiceTrashModal:()=>InvoiceCorrections.closeTrash()
 };
@@ -891,9 +891,19 @@ Object.entries(invoiceDialogClosers).forEach(([id,close])=>{
   dialog.addEventListener('close',()=>{if(!dialog.open){const trigger=invoiceDialogFocus.get(dialog);if(trigger?.isConnected)trigger.focus();}});
 });
 document.querySelector('[data-close-invoice-job]')?.addEventListener('click',()=>closeInvoiceDialog('invoiceJobModal'));
-document.getElementById('invoiceAuditOpen')?.addEventListener('click', BusinessUI.guard(
-  showInvoiceAudit, 'invoice-audit', () => invoiceOpeningControls('#invoiceAuditOpen'), invoiceError
-));
+const runInvoiceAudit = BusinessUI.guard(showInvoiceAudit, 'invoice-audit', () => [], invoiceError);
+document.getElementById('invoiceAuditOpen')?.addEventListener('click', async event => {
+  const button = event.currentTarget;
+  if (button.disabled) return;
+  button.setAttribute('aria-busy', 'true');
+  button.disabled = true;
+  try {
+    await runInvoiceAudit(button);
+  } finally {
+    button.removeAttribute('aria-busy');
+    button.disabled = false;
+  }
+});
 document.getElementById('invoiceAuditClose')?.addEventListener('click', invoiceDialogClosers.invoiceAuditDialog);
 document.getElementById('invoiceAuditExport')?.addEventListener('click', BusinessUI.guard(
   () => {

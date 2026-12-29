@@ -296,10 +296,11 @@ async function runTaskHealthCheck(button) {
   const findings = document.getElementById("task-health-findings");
   results.hidden = true;
   status.textContent = "正在检查任务图…";
-  dialog.showModal();
+  button.setAttribute("aria-busy", "true");
   button.disabled = true;
 
   try {
+    dialog.showModal();
     const url = "/api/tasks/health";
     const response = typeof window.BusinessUI?.fetch === "function"
       ? await window.BusinessUI.fetch(url)
@@ -333,13 +334,19 @@ async function runTaskHealthCheck(button) {
   } catch {
     status.textContent = "任务图检查失败，请重试。";
   } finally {
+    button.removeAttribute("aria-busy");
     button.disabled = false;
+    if (!dialog.open && button.isConnected) button.focus();
   }
 }
 
 function bindBoard() {
   const healthButton = document.getElementById("task-health-check");
+  const healthDialog = document.getElementById("task-health-dialog");
   healthButton?.addEventListener("click", () => runTaskHealthCheck(healthButton));
+  healthDialog?.addEventListener("close", () => {
+    if (!healthDialog.open && healthButton?.isConnected && !healthButton.disabled) healthButton.focus();
+  });
   const target = document.getElementById("board");
   if (!target) return;
   const query = new URLSearchParams(location.search);

@@ -1173,21 +1173,21 @@
     listPage=1;load();
   });
   $('asset-refresh-lcsc').addEventListener('click',event=>refreshSupplier(event.currentTarget));
-  async function runAssetAudit(button) {
-    const dialog = $('asset-audit-dialog');
-    if (!dialog.open) dialog.showModal();
-    if (button.getAttribute('aria-busy') === 'true') return;
+  async function runAssetAudit(button, dialog) {
+    if (dialog.open || button.disabled) return;
 
     const status = $('asset-audit-status');
     const list = $('asset-audit-findings');
     const download = $('asset-audit-download');
-    button.setAttribute('aria-busy', 'true');
     status.textContent = '正在检查 BOM…';
     list.textContent = '';
     list.hidden = true;
     download.hidden = true;
 
+    button.setAttribute('aria-busy', 'true');
+    button.disabled = true;
     try {
+      dialog.showModal();
       const response = await fetch('/api/assets/audit', {cache: 'no-store'});
       const audit = await response.json().catch(() => null);
       if (!response.ok || !audit?.ok) {
@@ -1228,9 +1228,18 @@
       status.textContent = '无法完成 BOM 健康检查，请重试。';
     } finally {
       button.removeAttribute('aria-busy');
+      button.disabled = false;
+      if (!dialog.open && button.isConnected) button.focus();
     }
   }
-  $('asset-audit-btn')?.addEventListener('click', event => runAssetAudit(event.currentTarget));
+  const auditButton = $('asset-audit-btn');
+  const auditDialog = $('asset-audit-dialog');
+  if (auditButton && auditDialog) {
+    auditButton.addEventListener('click', () => runAssetAudit(auditButton, auditDialog));
+    auditDialog.addEventListener('close', () => {
+      if (!auditDialog.open && !auditButton.disabled && auditButton.isConnected) auditButton.focus();
+    });
+  }
   $('asset-supplier-job-dismiss').addEventListener('click',()=>{
     if(supplierJob)forgetSupplierJob(supplierJob.id);
     supplierJob=null;

@@ -427,25 +427,25 @@ function bindMemberTable() {
 
 function bindMemberAudit() {
   const button = document.getElementById("member-audit-btn");
-  if (!button) return;
-
   const dialog = document.getElementById("member-audit-dialog");
+  if (!button || !dialog) return;
+
   const summary = document.getElementById("member-audit-summary");
   const list = document.getElementById("member-audit-findings");
-  let loading = false;
+  dialog.addEventListener("close", () => {
+    if (!dialog.open && !button.disabled && button.isConnected) button.focus();
+  });
 
   button.addEventListener("click", async () => {
-    if (loading) {
-      dialog.showModal();
-      return;
-    }
+    if (dialog.open || button.disabled) return;
 
-    loading = true;
     summary.textContent = "正在检查成员名册…";
     list.replaceChildren();
-    dialog.showModal();
 
+    button.setAttribute("aria-busy", "true");
+    button.disabled = true;
     try {
+      dialog.showModal();
       const response = await fetch("/api/members/audit");
       if (!response.ok) throw new Error();
       const result = await response.json();
@@ -463,7 +463,9 @@ function bindMemberAudit() {
     } catch {
       summary.textContent = "名册检查失败，请关闭后重试。";
     } finally {
-      loading = false;
+      button.removeAttribute("aria-busy");
+      button.disabled = false;
+      if (!dialog.open && button.isConnected) button.focus();
     }
   });
 }
