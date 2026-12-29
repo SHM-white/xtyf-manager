@@ -425,6 +425,49 @@ function bindMemberTable() {
   });
 }
 
+function bindMemberAudit() {
+  const button = document.getElementById("member-audit-btn");
+  if (!button) return;
+
+  const dialog = document.getElementById("member-audit-dialog");
+  const summary = document.getElementById("member-audit-summary");
+  const list = document.getElementById("member-audit-findings");
+  let loading = false;
+
+  button.addEventListener("click", async () => {
+    if (loading) {
+      dialog.showModal();
+      return;
+    }
+
+    loading = true;
+    summary.textContent = "正在检查成员名册…";
+    list.replaceChildren();
+    dialog.showModal();
+
+    try {
+      const response = await fetch("/api/members/audit");
+      if (!response.ok) throw new Error();
+      const result = await response.json();
+      if (!result?.ok || !Array.isArray(result.findings)) throw new Error();
+
+      const findings = result.findings.slice(0, 8);
+      summary.textContent = findings.length
+        ? `发现 ${result.findings.length} 项，显示前 ${findings.length} 项。`
+        : "发现 0 项问题。";
+      for (const finding of findings) {
+        const item = document.createElement("li");
+        item.textContent = typeof finding === "string" ? finding : finding?.message || JSON.stringify(finding);
+        list.append(item);
+      }
+    } catch {
+      summary.textContent = "名册检查失败，请关闭后重试。";
+    } finally {
+      loading = false;
+    }
+  });
+}
+
 addDataListener(() => {
   renderMemberChoices();
   renderMemberTable();
@@ -436,5 +479,6 @@ document.addEventListener("DOMContentLoaded", () => {
   bindMemberTable();
   bindGroupCatalog();
   bindVehicleCatalog();
+  bindMemberAudit();
   loadMembers();
 });
