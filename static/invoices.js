@@ -452,7 +452,7 @@ var InvoiceJobs={
     if(list.innerHTML!==html)list.innerHTML=html;
   },
   resetButtons:function(){
-    document.querySelectorAll('[data-action="organize-invoice-files"]').forEach(button => {
+    document.querySelectorAll('#organizeBtn').forEach(button => {
       button.disabled = false;
       button.textContent = '整理文件';
     });
@@ -678,7 +678,7 @@ function exportCSV(){
 function exportZip(){showToast('正在打包全部发票，请稍候...','info');return BusinessUI.download('/invoices/api/export_zip','invoices.zip')}
 
 async function organizeFiles(){
-const buttons = document.querySelectorAll('[data-action="organize-invoice-files"]');
+const buttons = document.querySelectorAll('#organizeBtn');
 try{
 var pv=await BusinessUI.fetch('/invoices/api/organize/preview'),pd=await pv.json();
 if(!pv.ok)throw new Error(pd.error||'整理预览失败');
@@ -745,9 +745,9 @@ BUModal.confirm = BusinessUI.guard(async function(){
   try { await confirmUpload(); } finally { BUModal._saving=false; }
 }, 'invoice-confirm', '#batchUploadModal button', invoiceError);
 DelDupModal.confirm = BusinessUI.guard(DelDupModal.confirm, 'invoice-delete-dups', '#delDupModal button', invoiceError);
-organizeFiles = BusinessUI.guard(organizeFiles, 'invoice-organize', '[data-action="organize-invoice-files"], [onclick="organizeFiles()"]', invoiceError);
+organizeFiles = BusinessUI.guard(organizeFiles, 'invoice-organize', '[data-action="organize-invoice-files"]', invoiceError);
 refreshPDF = BusinessUI.guard(refreshPDF, 'invoice-refresh-pdf', '[data-action="refresh-invoice-pdf"]', invoiceError);
-scanDuplicates = BusinessUI.guard(scanDuplicates, 'invoice-scan-dups', '[data-action="scan-invoice-duplicates"], [onclick="scanDuplicates()"]', invoiceError);
+scanDuplicates = BusinessUI.guard(scanDuplicates, 'invoice-scan-dups', '[data-action="scan-invoice-duplicates"]', invoiceError);
 if (!INVOICE_ALL_VIEW) {
   document.body.classList.add('member');
   const options = invoiceStatuses.map(([status]) => '<option value="'+status+'">'+status+'</option>').join('');
@@ -769,13 +769,32 @@ function initInvoiceActions() {
     'refresh-invoice-pdf': () => refreshPDF(),
     'reload-invoice-jobs': () => InvoiceJobs.load(),
     'update-invoice-batch': () => doBatchUpdate(),
-    'clear-invoice-selection': () => clearSelection()
+    'clear-invoice-selection': () => clearSelection(),
+    'toggle-invoice-sort-order': () => toggleInvoiceSortOrder(),
+    'select-all-invoices': () => toggleSelectAll(),
+    'set-invoice-sort': event => setInvoiceSort(event.currentTarget.closest('th[data-sort]').dataset.sort),
+    'close-invoice-modal': event => {
+      const modal = event.currentTarget.dataset.modal;
+      if (Object.hasOwn(invoiceDialogClosers, modal)) invoiceDialogClosers[modal]();
+    },
+    'clear-invoice-metadata': () => DetailModal.clearMeta(),
+    'save-invoice-detail': () => DetailModal.save(),
+    'confirm-invoice-upload': () => BUModal.confirm(),
+    'confirm-delete-invoice-duplicates': () => DelDupModal.confirm()
   };
   for (const [action, handler] of Object.entries(clickActions)) {
     document.querySelectorAll(`[data-action="${action}"]`).forEach(button => {
       button.addEventListener('click', handler);
     });
   }
+
+  document.querySelectorAll('#main-content .toolbar [data-filter]').forEach(filter => {
+    filter.addEventListener('change', () => applyFilters());
+  });
+  document.querySelector('[data-action="select-invoice-sort"]')?.addEventListener('change', event => {
+    selectInvoiceSort(event.currentTarget.value);
+  });
+  document.querySelector('[data-action="search-invoices"]')?.addEventListener('input', () => debounceSearch());
 
   const activeView = INVOICE_ALL_VIEW ? 'all' : 'mine';
   document.querySelectorAll('[data-action="change-invoice-view"]').forEach(button => {
