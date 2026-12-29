@@ -28,25 +28,25 @@
 {% if clarity %}
 <div><h1>{{ '发票中心' if is_finance else '我的发票' }}</h1></div>
 <div class="actions" role="group" aria-label="统计与导出">
-  <button type="button" onclick="StatsModal.show()"><svg class="ws-icon" aria-hidden="true"><use href="#ws-planning"/></svg>统计</button>
-  <button type="button" class="finance-only" onclick="exportCSV()"><svg class="ws-icon" aria-hidden="true"><use href="#ws-export"/></svg>导出发票 CSV</button>
-  <button type="button" class="finance-only" onclick="exportZip()"><svg class="ws-icon" aria-hidden="true"><use href="#ws-export"/></svg>导出压缩包</button>
+  <button type="button" data-action="show-invoice-stats"><svg class="ws-icon" aria-hidden="true"><use href="#ws-planning"/></svg>统计</button>
+  <button type="button" class="finance-only" data-action="export-invoice-csv"><svg class="ws-icon" aria-hidden="true"><use href="#ws-export"/></svg>导出发票 CSV</button>
+  <button type="button" class="finance-only" data-action="export-invoice-zip"><svg class="ws-icon" aria-hidden="true"><use href="#ws-export"/></svg>导出压缩包</button>
 {% else %}
 <div><p class="ux-eyebrow">FINANCE / INVOICES</p><h1>{{ '发票中心' if is_finance else '我的发票' }}</h1><p class="ux-head-sub">上传、查重、整理与追踪每张发票的报销进度。</p></div>
 <div class="actions">
 {% if is_finance %}
-<button type="button" id="showMyInvoices" onclick="changeInvoiceView(true)">我的发票</button>
-<button type="button" id="showAllInvoices" onclick="changeInvoiceView(false)">全部发票</button>
+<button type="button" id="showMyInvoices" data-action="change-invoice-view" data-view="mine">我的发票</button>
+<button type="button" id="showAllInvoices" data-action="change-invoice-view" data-view="all">全部发票</button>
 {% endif %}
-<button class="btn-primary" onclick="StatsModal.show()">统计</button>
-<button class="finance-only" onclick="exportCSV()">导出发票 CSV</button>
-<button class="finance-only" onclick="exportZip()">导出压缩包</button>
-<button class="finance-only" onclick="scanDuplicates()">查重</button>
+<button class="btn-primary" data-action="show-invoice-stats">统计</button>
+<button class="finance-only" data-action="export-invoice-csv">导出发票 CSV</button>
+<button class="finance-only" data-action="export-invoice-zip">导出压缩包</button>
+<button class="finance-only" data-action="scan-invoice-duplicates">查重</button>
 {% if can_correct_invoices %}
 <button type="button" class="finance-only" id="invoiceTrashOpen" aria-haspopup="dialog">回收站</button>
 {% endif %}
-<button class="finance-only btn-warn" onclick="organizeFiles()" id="organizeBtn">整理文件</button>
-<button class="finance-only btn-accent" onclick="refreshPDF()" id="refreshBtn">刷新PDF金额</button>
+<button class="finance-only btn-warn" data-action="organize-invoice-files" id="organizeBtn">整理文件</button>
+<button class="finance-only btn-accent" data-action="refresh-invoice-pdf" id="refreshBtn">刷新PDF金额</button>
 {% endif %}
 </div>
 </div>
@@ -57,8 +57,8 @@
 <div class="invoice-scope">
   {% if is_finance %}
   <div class="invoice-views" role="group" aria-label="发票范围">
-    <button type="button" id="showMyInvoices" onclick="changeInvoiceView(true)">我的发票</button>
-    <button type="button" id="showAllInvoices" onclick="changeInvoiceView(false)">全部发票</button>
+    <button type="button" id="showMyInvoices" data-action="change-invoice-view" data-view="mine">我的发票</button>
+    <button type="button" id="showAllInvoices" data-action="change-invoice-view" data-view="all">全部发票</button>
   </div>
   {% endif %}
   <p id="invoice-snapshot-status" role="status" aria-live="polite" hidden></p>
@@ -99,12 +99,12 @@
   <button type="button" data-invoice-transfer="existing">补到已有申请</button>
 </div>
 
-<div class="dropzone" id="dropZone" role="button" tabindex="0" aria-label="选择 PDF 发票文件" onclick="document.getElementById('fileInput').click()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();document.getElementById('fileInput').click()}">
+<div class="dropzone" id="dropZone" role="button" tabindex="0" aria-label="选择 PDF 发票文件" data-action="choose-invoice-files">
 <div class="dz-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg></div>
 <div class="dz-text">拖入一个或多个PDF发票到此处，或<strong>点击选择文件</strong><br>
 <span class="dz-help">支持批量上传，提取金额、日期及发票号 · 入库前可检查重复文件</span></div>
 </div>
-<input type="file" id="fileInput" accept=".pdf" multiple style="display:none" onchange="handleFiles(this.files)">
+<input type="file" id="fileInput" accept=".pdf" multiple style="display:none" data-action="upload-invoice-files">
 {% if clarity %}
 </div>
 {% endif %}
@@ -115,17 +115,17 @@
   <h2 id="invoiceJobsTitle">后台任务</h2>
 {% if clarity %}
 <div class="invoice-maintenance" role="group" aria-label="发票维护">
-  <button type="button" class="finance-only" onclick="scanDuplicates()">查重</button>
+  <button type="button" class="finance-only" data-action="scan-invoice-duplicates">查重</button>
   {% if can_correct_invoices %}
   <button type="button" class="finance-only" id="invoiceTrashOpen" aria-haspopup="dialog">回收站</button>
   {% endif %}
-  <button type="button" class="finance-only" onclick="organizeFiles()" id="organizeBtn">整理文件</button>
+  <button type="button" class="finance-only" data-action="organize-invoice-files" id="organizeBtn">整理文件</button>
   <button type="button" class="finance-only" id="invoiceAuditOpen" aria-haspopup="dialog">发票健康检查</button>
-  <button type="button" class="finance-only" onclick="refreshPDF()" id="refreshBtn">刷新PDF金额</button>
+  <button type="button" class="finance-only" data-action="refresh-invoice-pdf" id="refreshBtn">刷新PDF金额</button>
 </div>
 {% endif %}
   <button type="button" id="invoiceJobsToggle" aria-expanded="false" aria-controls="invoiceJobsList" hidden>展开更多</button>
-  <button type="button" onclick="InvoiceJobs.load()">刷新任务</button>
+  <button type="button" data-action="reload-invoice-jobs">刷新任务</button>
 </div>
 <p>关闭页面后任务仍会执行。排队和执行中的任务优先显示。</p>
 <div id="invoiceJobsList" aria-live="polite">正在加载任务…</div>
@@ -138,8 +138,8 @@
 <input id="batchOwnerSearch" type="search" aria-label="搜索批量提交人" placeholder="姓名、用户名或成员 ID" autocomplete="off">
 <select id="batchSubmitter" aria-label="批量设置提交人"><option value="">-- 批量设提交人 --</option></select>
 <small id="batchOwnerHint" role="status" hidden></small>
-<button onclick="doBatchUpdate()">执行</button>
-<button class="cancel" onclick="clearSelection()">取消选择</button>
+<button data-action="update-invoice-batch">执行</button>
+<button class="cancel" data-action="clear-invoice-selection">取消选择</button>
 </div>
 
 <div class="toolbar">

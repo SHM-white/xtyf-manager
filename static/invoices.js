@@ -285,14 +285,6 @@ xhr.timeout=180000;
 xhr.send(formData);
 });}
 
-// ====== 拖入 ======
-var dropZone=document.getElementById('dropZone');
-dropZone.addEventListener('dragover',function(e){e.preventDefault();dropZone.classList.add('drag-over')});
-dropZone.addEventListener('dragleave',function(){dropZone.classList.remove('drag-over')});
-dropZone.addEventListener('drop',function(e){e.preventDefault();dropZone.classList.remove('drag-over');handleFiles(e.dataTransfer.files)});
-// Replace the template's legacy onchange handler instead of uploading twice.
-document.getElementById('fileInput').onchange=function(){handleFiles(this.files);this.value=''};
-
 async function handleFiles(files){
 if(!files||!files.length)return;
 var pdfs=[];for(var i=0;i<files.length;i++){if(files[i].name.toLowerCase().endsWith('.pdf'))pdfs.push(files[i])}
@@ -460,9 +452,14 @@ var InvoiceJobs={
     if(list.innerHTML!==html)list.innerHTML=html;
   },
   resetButtons:function(){
-    var organize=document.getElementById('organizeBtn'),refresh=document.getElementById('refreshBtn');
-    if(organize){organize.disabled=false;organize.textContent='整理文件'}
-    if(refresh){refresh.disabled=false;refresh.textContent='刷新PDF金额'}
+    document.querySelectorAll('[data-action="organize-invoice-files"]').forEach(button => {
+      button.disabled = false;
+      button.textContent = '整理文件';
+    });
+    document.querySelectorAll('[data-action="refresh-invoice-pdf"]').forEach(button => {
+      button.disabled = false;
+      button.textContent = '刷新PDF金额';
+    });
   },
   load:function(){
     if(!INVOICE_ALL_VIEW)return;
@@ -681,25 +678,38 @@ function exportCSV(){
 function exportZip(){showToast('正在打包全部发票，请稍候...','info');return BusinessUI.download('/invoices/api/export_zip','invoices.zip')}
 
 async function organizeFiles(){
-var btn=document.getElementById('organizeBtn');
+const buttons = document.querySelectorAll('[data-action="organize-invoice-files"]');
 try{
 var pv=await BusinessUI.fetch('/invoices/api/organize/preview'),pd=await pv.json();
 if(!pv.ok)throw new Error(pd.error||'整理预览失败');
 if(pd.count===0){showToast('没有需要整理的文件','info');return}
 if(!confirm('整理预览: 共 '+pd.count+' 个文件将被归档到对应的 月份/状态 文件夹并标准化命名, 是否继续?'))return;
 }catch(e){showToast('整理预览失败，未启动整理：'+e.message,'error');return}
-btn.disabled=true;btn.textContent='整理中...';
+buttons.forEach(button => {
+  button.disabled = true;
+  button.textContent = '整理中...';
+});
 return startJob('organize', function(){
-btn.disabled=false;btn.textContent='整理文件';
+buttons.forEach(button => {
+  button.disabled = false;
+  button.textContent = '整理文件';
+});
 App.stats=null;loadStats();loadInvoices(1);
 showToast('整理完成','success');
 });
 }
 
 async function refreshPDF(){
-var b1=document.getElementById('refreshBtn');b1.disabled=true;b1.textContent='识别中...';
+const buttons = document.querySelectorAll('[data-action="refresh-invoice-pdf"]');
+buttons.forEach(button => {
+  button.disabled = true;
+  button.textContent = '识别中...';
+});
 return startJob('refresh', function(){
-b1.disabled=false;b1.textContent='刷新PDF金额';
+buttons.forEach(button => {
+  button.disabled = false;
+  button.textContent = '刷新PDF金额';
+});
 App.stats=null;loadStats();loadInvoices(App.currentPage);
 showToast('PDF金额刷新完成','success');
 });
@@ -728,16 +738,16 @@ DetailModal.open = BusinessUI.guard(DetailModal.open, 'invoice-detail-open', ()=
     try { await operation(); } finally { DetailModal._saving=false; }
   },'invoice-detail-write','#detailModal button',invoiceError);
 });
-StatsModal.show = BusinessUI.guard(StatsModal.show, 'invoice-stats', ()=>invoiceOpeningControls('[onclick="StatsModal.show()"]'), invoiceError);
+StatsModal.show = BusinessUI.guard(StatsModal.show, 'invoice-stats', ()=>invoiceOpeningControls('[data-action="show-invoice-stats"]'), invoiceError);
 const confirmUpload = BUModal.confirm;
 BUModal.confirm = BusinessUI.guard(async function(){
   BUModal._saving=true;
   try { await confirmUpload(); } finally { BUModal._saving=false; }
 }, 'invoice-confirm', '#batchUploadModal button', invoiceError);
 DelDupModal.confirm = BusinessUI.guard(DelDupModal.confirm, 'invoice-delete-dups', '#delDupModal button', invoiceError);
-organizeFiles = BusinessUI.guard(organizeFiles, 'invoice-organize', '[onclick="organizeFiles()"]', invoiceError);
-refreshPDF = BusinessUI.guard(refreshPDF, 'invoice-refresh-pdf', '#refreshBtn', invoiceError);
-scanDuplicates = BusinessUI.guard(scanDuplicates, 'invoice-scan-dups', '[onclick="scanDuplicates()"]', invoiceError);
+organizeFiles = BusinessUI.guard(organizeFiles, 'invoice-organize', '[data-action="organize-invoice-files"], [onclick="organizeFiles()"]', invoiceError);
+refreshPDF = BusinessUI.guard(refreshPDF, 'invoice-refresh-pdf', '[data-action="refresh-invoice-pdf"]', invoiceError);
+scanDuplicates = BusinessUI.guard(scanDuplicates, 'invoice-scan-dups', '[data-action="scan-invoice-duplicates"], [onclick="scanDuplicates()"]', invoiceError);
 if (!INVOICE_ALL_VIEW) {
   document.body.classList.add('member');
   const options = invoiceStatuses.map(([status]) => '<option value="'+status+'">'+status+'</option>').join('');
@@ -745,11 +755,67 @@ if (!INVOICE_ALL_VIEW) {
   document.getElementById('detStatus').innerHTML = options;
   document.querySelectorAll('#detailModal input,#detailModal select,#detailModal textarea').forEach(el => { el.disabled=true; });
 }
-const activeInvoiceView = document.getElementById(INVOICE_ALL_VIEW ? 'showAllInvoices' : 'showMyInvoices');
-if (activeInvoiceView) {
-  activeInvoiceView.classList.add('btn-accent');
-  activeInvoiceView.setAttribute('aria-pressed', 'true');
-  document.getElementById(INVOICE_ALL_VIEW ? 'showMyInvoices' : 'showAllInvoices').setAttribute('aria-pressed', 'false');
+let invoiceActionsInitialized = false;
+function initInvoiceActions() {
+  if (invoiceActionsInitialized) return;
+  invoiceActionsInitialized = true;
+
+  const clickActions = {
+    'show-invoice-stats': () => StatsModal.show(),
+    'export-invoice-csv': () => exportCSV(),
+    'export-invoice-zip': () => exportZip(),
+    'scan-invoice-duplicates': () => scanDuplicates(),
+    'organize-invoice-files': () => organizeFiles(),
+    'refresh-invoice-pdf': () => refreshPDF(),
+    'reload-invoice-jobs': () => InvoiceJobs.load(),
+    'update-invoice-batch': () => doBatchUpdate(),
+    'clear-invoice-selection': () => clearSelection()
+  };
+  for (const [action, handler] of Object.entries(clickActions)) {
+    document.querySelectorAll(`[data-action="${action}"]`).forEach(button => {
+      button.addEventListener('click', handler);
+    });
+  }
+
+  const activeView = INVOICE_ALL_VIEW ? 'all' : 'mine';
+  document.querySelectorAll('[data-action="change-invoice-view"]').forEach(button => {
+    const view = button.dataset.view;
+    const active = view === activeView;
+    if (active) button.classList.add('btn-accent');
+    button.setAttribute('aria-pressed', String(active));
+    button.addEventListener('click', () => changeInvoiceView(view === 'mine'));
+  });
+
+  const dropZone = document.querySelector('[data-action="choose-invoice-files"]');
+  const fileInput = document.querySelector('[data-action="upload-invoice-files"]');
+  if (!dropZone || !fileInput) return;
+
+  dropZone.addEventListener('click', () => fileInput.click());
+  dropZone.addEventListener('keydown', event => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      fileInput.click();
+    }
+  });
+  dropZone.addEventListener('dragover', event => {
+    event.preventDefault();
+    dropZone.classList.add('drag-over');
+  });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+  dropZone.addEventListener('drop', event => {
+    event.preventDefault();
+    dropZone.classList.remove('drag-over');
+    handleFiles(event.dataTransfer.files);
+  });
+  fileInput.addEventListener('change', () => {
+    handleFiles(fileInput.files);
+    fileInput.value = '';
+  });
+}
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initInvoiceActions, { once: true });
+} else {
+  initInvoiceActions();
 }
 syncInvoiceSortControls();
 bindInvoiceTable();
