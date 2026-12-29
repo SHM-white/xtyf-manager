@@ -834,8 +834,18 @@ function initializeApplicationInvoices() {
   }
 }
 
+let fundsAuditTrigger;
+
+function restoreFundsAuditFocus(event) {
+  if (event.currentTarget.open) return;
+  const button = fundsAuditTrigger;
+  fundsAuditTrigger = undefined;
+  if (button?.isConnected && !button.disabled) button.focus();
+}
+
 async function runFundsAudit(button) {
   const dialog = document.getElementById('funds-audit-dialog');
+  if (button.disabled || dialog.open || dialog.getAttribute('aria-busy') === 'true') return;
   const status = document.getElementById('funds-audit-summary');
   const list = document.getElementById('funds-audit-findings');
   const download = document.getElementById('funds-audit-download');
@@ -843,7 +853,10 @@ async function runFundsAudit(button) {
   list.replaceChildren();
   list.hidden = download.hidden = true;
   dialog.showModal();
+  fundsAuditTrigger = button;
+  dialog.addEventListener('close', restoreFundsAuditFocus);
   button.disabled = true;
+  dialog.setAttribute('aria-busy', 'true');
 
   const unavailable = '暂时无法完成一致性检查，请稍后重试。';
   try {
@@ -869,6 +882,7 @@ async function runFundsAudit(button) {
   } catch {
     status.textContent = unavailable;
   } finally {
+    dialog.removeAttribute('aria-busy');
     button.disabled = false;
   }
 }
