@@ -12,6 +12,18 @@
     <div class="asset-header-actions">
       <button class="btn" id="asset-scan-general" type="button" data-asset-scan-task="general" {% if not asset_units_enabled %}hidden{% endif %}>扫一扫</button>
       <button class="btn" id="asset-refresh" type="button"><svg class="asset-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-1l2 3M4 15l2 3a7 7 0 0 0 12-1"/></svg>刷新</button>
+      {% if me and me.role in ('admin', 'manager') %}
+      <button class="btn" id="asset-audit-btn" type="button" aria-haspopup="dialog" aria-controls="asset-audit-dialog">BOM 健康检查</button>
+      <dialog id="asset-audit-dialog" aria-labelledby="asset-audit-title">
+        <h2 id="asset-audit-title">BOM 健康检查</h2>
+        <p id="asset-audit-status" role="status"></p>
+        <ol id="asset-audit-findings" hidden></ol>
+        <p id="asset-audit-download" hidden><a class="btn" href="/api/assets/audit?format=csv" download>下载 CSV</a></p>
+        <form method="dialog">
+          <button class="btn" type="submit" autofocus>关闭</button>
+        </form>
+      </dialog>
+      {% endif %}
       <button class="btn primary" id="asset-create" type="button" hidden><span aria-hidden="true">＋</span> 新增 / 扫码入库</button>
     </div>
   </header>

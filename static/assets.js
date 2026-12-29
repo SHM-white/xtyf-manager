@@ -1173,6 +1173,64 @@
     listPage=1;load();
   });
   $('asset-refresh-lcsc').addEventListener('click',event=>refreshSupplier(event.currentTarget));
+  async function runAssetAudit(button) {
+    const dialog = $('asset-audit-dialog');
+    if (!dialog.open) dialog.showModal();
+    if (button.getAttribute('aria-busy') === 'true') return;
+
+    const status = $('asset-audit-status');
+    const list = $('asset-audit-findings');
+    const download = $('asset-audit-download');
+    button.setAttribute('aria-busy', 'true');
+    status.textContent = '正在检查 BOM…';
+    list.textContent = '';
+    list.hidden = true;
+    download.hidden = true;
+
+    try {
+      const response = await fetch('/api/assets/audit', {cache: 'no-store'});
+      const audit = await response.json().catch(() => null);
+      if (!response.ok || !audit?.ok) {
+        const fallback = response.status === 503 ? 'BOM 健康检查暂不可用。' : '无法完成 BOM 健康检查。';
+        status.textContent = typeof audit?.error === 'string' && audit.error ? audit.error : fallback;
+        return;
+      }
+
+      if (!Array.isArray(audit.findings)) {
+        status.textContent = 'BOM 健康检查返回了无效的结果。';
+        return;
+      }
+
+      const preview = audit.findings.slice(0, 8);
+      const summary = audit.findings.length
+        ? `返回 ${audit.findings.length} 项，显示前 ${preview.length} 项。`
+        : '未发现 BOM 问题。';
+      const counts = Object.entries(audit.counts ?? audit.summary ?? {})
+        .filter(([, count]) => typeof count === 'number')
+        .map(([label, count]) => `${label} ${count}`);
+
+      for (const finding of preview) {
+        const item = document.createElement('li');
+        item.textContent = finding && typeof finding === 'object'
+          ? Object.entries(finding)
+            .filter(([, value]) => value != null && value !== '')
+            .map(([label, value]) => {
+              const text = typeof value === 'object' ? JSON.stringify(value) : String(value);
+              return label === 'message' ? text : `${label} ${text}`;
+            }).join(' · ')
+          : String(finding ?? '');
+        list.appendChild(item);
+      }
+      status.textContent = [summary, ...counts].join(' · ');
+      list.hidden = preview.length === 0;
+      download.hidden = false;
+    } catch {
+      status.textContent = '无法完成 BOM 健康检查，请重试。';
+    } finally {
+      button.removeAttribute('aria-busy');
+    }
+  }
+  $('asset-audit-btn')?.addEventListener('click', event => runAssetAudit(event.currentTarget));
   $('asset-supplier-job-dismiss').addEventListener('click',()=>{
     if(supplierJob)forgetSupplierJob(supplierJob.id);
     supplierJob=null;
