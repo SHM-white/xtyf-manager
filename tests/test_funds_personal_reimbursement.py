@@ -390,6 +390,45 @@ class TestPersonalReimbursement(unittest.TestCase):
         options = self.reviewer.get(other_path+'/personal-invoices').get_json()['data']
         self.assertEqual([item['id'] for item in options], [second])
 
+    def test_backfill_checks_only_reviewed_invoices_and_preserves_payment_guards(self):
+        path = self.historical_expense('同名申请人', '4615.00')
+        ids = [self.invoice(self.applicant_id, '461.50') for _ in range(10)]
+        url = path + '/personal-invoices'
+        def lookup():
+            return self.reviewer.get(url, query_string=dict(applicant_id=self.applicant_id, recommend=1)).get_json()
+        original = lookup()
+        self.assertCountEqual(original['recommendation'], ids)
+        revisions = {row['id']: row['revision'] for row in original['data']}
+        entry = dict(operation='backfill', reason='历史凭证', applicant_id=self.applicant_id,
+                     generation=original['generation'], version=2, invoice_ids=ids, invoice_revisions=revisions)
+        def save(**overrides):
+            return self.reviewer.post(path+'/personal-reimbursement', json={**entry, **overrides})
+        self.invoice(self.other_id, '500.00')
+        self.assertEqual(self.admin.post('/invoices/api/refresh').status_code, 200)
+        self.assertNotEqual(lookup()['generation'], original['generation'])
+        self.assertEqual(save(version=1).status_code, 409)
+        self.assertEqual(save(invoice_revisions={}).status_code, 400)
+        self.assertEqual(save(invoice_revisions={**revisions, ids[1]: '0'*64}).status_code, 409)
+        self.assertEqual(save().status_code, 200)
+        self.assertEqual(save().status_code, 409)
+        detail = self.reviewer.get('/invoices/api/invoices', query_string=dict(id=ids[0])).get_json()['data'][0]
+        self.assertEqual((detail['status'], detail['personal_progress']), ('未报销', '已个人报销'))
+        self.assertNotIn('personal_invoice_key', detail)
+
+    def test_backfill_rejects_changed_ticket_even_when_total_unchanged(self):
+        path = self.historical_expense('同名申请人', '100.01')
+        key = self.invoice(self.applicant_id, '100.01')
+        result = self.reviewer.get(path+'/personal-invoices', query_string=dict(applicant_id=self.applicant_id)).get_json()
+        row = next(row for row in result['data'] if row['id'] == key)
+        self.assertEqual(self.admin.post('/invoices/api/invoice/update',
+                                        json=dict(id=key, invoice_number=uuid4().hex)).status_code, 200)
+        response = self.reviewer.post(path+'/personal-reimbursement', json=dict(
+            operation='backfill', version=2, reason='历史凭证', applicant_id=self.applicant_id,
+            generation=result['generation'], invoice_ids=[key], invoice_revisions={key:row['revision']}))
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.get_json()['conflict'], key)
+        self.assertEqual(self.reviewer.get(path+'/personal-reimbursement/history').get_json()['data'], [])
+
     def test_historical_backfill_defaults_to_the_ledger_applicant_without_a_date(self):
         amount = '56.78'
         name = '旧账申请人'

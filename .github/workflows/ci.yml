@@ -164,17 +164,21 @@ jobs:
           include-hidden-files: true
 
   javascript:
-    name: JavaScript unit + syntax
+    name: JavaScript unit + syntax (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '24']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: ${{ matrix.node }}
       - name: Check browser script syntax
         run: |
-          for file in static/*.js; do node --check "$file"; done
+          for file in static/*.js static/pwa/*.js; do node --check "$file"; done
       - name: Run browser logic unit tests
         run: node --test tests/js/*.test.cjs
 
@@ -248,7 +252,7 @@ jobs:
       matrix:
         include:
           - group: foundation-core
-            suites: 'review_fixes pr22_merge funds_filter_race funds_recovery invoice_application invoice_corrections'
+            suites: 'review_fixes pr22_merge funds_filter_race funds_recovery invoice_application invoice_corrections invoice_packages'
           - group: foundation-login
             suites: 'action_failures login_mobile member_roles_and_notices'
           - group: tasks-core

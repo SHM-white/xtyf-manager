@@ -7,6 +7,12 @@ const root=path.resolve(__dirname,'../..'),output=path.join(root,'.build-tools/a
 fs.mkdirSync(output,{recursive:true});
 const server=spawn(process.env.REVIEW_PYTHON||'python',['-B','tests/browser/server.py'],{cwd:root,env:{...process.env,MAIL_MODE:'preview'},stdio:['ignore','pipe','pipe']});
 let browser,page,api,engineName;const errors=[],passed=[];
+async function saveAndRefresh(page){
+  await page.locator('#asset-save').click();
+  await page.locator('#asset-dialog').waitFor({state:'hidden'});
+  // The form closes before the ledger finishes reloading the current view.
+  await page.locator('#asset-status').filter({hasText:'已保存。'}).waitFor();
+}
 async function main(){
   const base=await new Promise((resolve,reject)=>{let log='';const timer=setTimeout(()=>reject(Error(log)),30000);server.stderr.on('data',d=>log+=d);server.stdout.on('data',d=>{log+=d;const m=log.match(/BROWSER_URL=(\S+)/);if(m){clearTimeout(timer);resolve(m[1]);}});server.once('exit',c=>{clearTimeout(timer);reject(Error(c+' '+log));});});
   api=await request.newContext({baseURL:base});let csrf=(await(await api.get('/api/csrf')).json()).csrf_token;
@@ -20,6 +26,7 @@ async function main(){
     const context=await browser.newContext({...options,serviceWorkers:'block',storageState:await api.storageState()});
     page=await context.newPage();page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));
     await require('./asset_uncertain_checks.cjs')({page,api,post,base,campus,label});
+    assert.deepEqual(errors,[]);
     await page.goto(base+'/assets');await page.locator('#asset-status').filter({hasText:'数据已更新'}).waitFor();
     await page.locator('#asset-create').click();
     await page.locator('#asset-add-manual').click();
@@ -46,7 +53,7 @@ async function main(){
     await page.locator('#asset-form [name=campus_id]').selectOption(String(campus));
     await page.locator('#asset-form [name=quantity]').fill('3');
     await page.locator('#asset-form [name=reason]').fill('合成实物入库');
-    await page.locator('#asset-save').click();await page.locator('#asset-dialog').waitFor({state:'hidden'});
+    await saveAndRefresh(page);
     const received=await(await api.get('/api/assets/units?item_id='+id)).json();
     assert.equal(received.units.length,3,'receipt must persist three physical identities');
     await page.locator('#asset-unit-drawer[open]').waitFor();
@@ -63,8 +70,7 @@ async function main(){
     await page.locator('#asset-save').click();
     await page.locator('#asset-form-status').filter({hasText:'结果尚未确认'}).waitFor();
     await page.unroute('**/api/assets/units/operate');
-    await page.locator('#asset-save').click();
-    await page.locator('#asset-dialog').waitFor({state:'hidden'});
+    await saveAndRefresh(page);
     let units=(await(await api.get('/api/assets/units?item_id='+id)).json()).units;
     assert.equal(units.filter(u=>u.keeper_id).length,2);
     await page.locator('#asset-unit-drawer[open]').waitFor();
@@ -122,7 +128,8 @@ async function main(){
     assert.equal(units.find(u=>u.id===free.id).keeper_id,null,'scan is read-only before confirmation');
     await page.locator('#asset-scan-confirm[data-scan-action=submit-units]').click();
     await page.locator('#asset-form [name=reason]').fill('合成扫码借用');
-    await page.locator('#asset-save').click();await page.locator('#asset-dialog').waitFor({state:'hidden'});
+    await saveAndRefresh(page);
+    await page.locator('.asset-campus-card').getByText('总量 · 在库 0 / 借出 3',{exact:true}).waitFor();
     units=(await(await api.get('/api/assets/units?item_id='+id)).json()).units;
     assert.equal(units.filter(u=>u.keeper_id).length,3);
     await page.locator('#asset-scan-close').click();
@@ -143,7 +150,7 @@ async function main(){
     await page.locator('#asset-objects').click();
     await page.locator('[data-life=new]').click();
     await page.locator('#asset-form [name=name]').fill('合成机器人 '+label);
-    await page.locator('#asset-form [name=reason]').fill('合成建档');await page.locator('#asset-save').click();
+    await page.locator('#asset-form [name=reason]').fill('合成建档');await saveAndRefresh(page);
     await page.locator('#asset-lifecycle-dialog[open]').waitFor();
     await page.getByRole('heading',{name:'合成机器人 '+label,exact:true}).waitFor();
     await page.locator('#asset-lifecycle-close').click();
@@ -151,12 +158,12 @@ async function main(){
     await page.locator(`#asset-form [name=items][value="${id}"]`).check();
     await page.locator('#asset-form [name=campus_id]').selectOption(String(campus));
     await page.locator('#asset-form [name=scope]').selectOption('all');
-    await page.locator('#asset-form [name=reason]').fill('合成盘点');await page.locator('#asset-save').click();
+    await page.locator('#asset-form [name=reason]').fill('合成盘点');await saveAndRefresh(page);
     await page.locator('#asset-lifecycle-dialog[open]').waitFor();
     assert((await(await api.get('/api/assets/units/catalog')).json()).takes.length>0);
     await page.locator('[data-life=take-open]').first().click();
     await page.locator('[data-life=take-close]').click();
-    await page.locator('#asset-form [name=reason]').fill('未扫描只记待核实');await page.locator('#asset-save').click();
+    await page.locator('#asset-form [name=reason]').fill('未扫描只记待核实');await saveAndRefresh(page);
     await page.locator('#asset-lifecycle-dialog[open]').waitFor();
     await page.locator('#asset-take-detail').filter({hasText:'已完成'}).waitFor();
     await page.locator('#asset-lifecycle-close').click();
@@ -176,11 +183,12 @@ async function main(){
     await page.locator('#asset-mine-units [data-unit-action=return]').first().click();
     await page.locator('#asset-form [name=reason]').fill('合成统一借用页面归还');
     await page.locator('#asset-form [name=campus_id]').selectOption(String(campus));
-    await page.locator('#asset-save').click();await page.locator('#asset-dialog').waitFor({state:'hidden'});
+    await saveAndRefresh(page);
     await page.waitForFunction(n=>document.querySelectorAll('#asset-mine-units [data-unit-select]').length===n,own.length-1);
     await require('./asset_pdf_checks.cjs')({page,api,post,campus,label});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),true);
     await page.screenshot({path:path.join(output,label+'.png'),fullPage:true});
+    assert.deepEqual(errors,[]);
     passed.push(label+': dialog return, unit receive, lost-response retry, PDF labels and scan confirmation');
     await browser.close();browser=null;
   }

@@ -142,10 +142,7 @@ App.sortOrder=App.sortOrder==='desc'?'asc':'desc';
 syncInvoiceSortControls();loadInvoices(1);
 }
 
-let invoiceRequestSerial=0;
-async function loadInvoices(page,highlightDups){
-page=page||1;App.currentPage=page;
-const serial=++invoiceRequestSerial;
+function invoiceFilters(){
 var p=new URLSearchParams(invoiceScopeQuery());
 ['filterStatus','filterMonth','filterCategory'].forEach(function(id){var el=document.getElementById(id);if(el&&el.value)p.set(id.replace('filter','').toLowerCase(),el.value)});
 var ownerFilter=document.getElementById('filterSubmitter').value;if(ownerFilter)p.set('submitter_id',ownerFilter);
@@ -156,6 +153,13 @@ if(dt.value)p.set('date_to',dt.value);
 var kw=document.getElementById('searchInput').value.trim();
 if(kw)p.set('search',kw);
 p.set('sort_by',App.sortBy);p.set('sort_order',App.sortOrder);
+return p;
+}
+let invoiceRequestSerial=0;
+async function loadInvoices(page,highlightDups){
+page=page||1;App.currentPage=page;
+const serial=++invoiceRequestSerial;
+var p=invoiceFilters();
 p.set('page',page);p.set('per_page','50');
 let data;
 try {
@@ -172,6 +176,7 @@ invoiceSnapshotStatus(r);
 App.totalPages=Math.ceil(data.total/data.per_page)||1;
 if(page>App.totalPages)return loadInvoices(App.totalPages,highlightDups);
 App.pageRevisions = new Map(data.data.map(inv => [inv.id,inv.revision]));
+App.pageInvoices = new Map(data.data.map(inv => [inv.id,inv]));
 var tb=document.getElementById('invoiceTableBody'),em=document.getElementById('emptyMsg');
 
 var dupPaths=highlightDups?Object.values(App._dupCache||{}).flat():[];
@@ -192,12 +197,13 @@ var scol = ['已报销','已个人报销'].includes(inv.status)?'#e6f4ea':inv.st
 var unsel = inv.status==='未报销'?' selected':'';
 var insel = inv.status==='正在报销'?' selected':'';
 var resel = inv.status==='已报销'?' selected':'';
+var assignment=inv.assignment?'<small class="invoice-assignment">已分配 · '+escHtml(inv.assignment.project)+' / '+escHtml(inv.assignment.recipient)+'</small>':'';
 return '<tr class="'+sc+'" data-id="'+escHtml(inv.id)+'">'+
 '<td class="col-check"><input aria-label="选择发票 '+eid+'" type="checkbox" '+(App.selected[inv.id]?'checked':'')+' data-invoice-select="'+eid+'"></td>'+
 '<td><span class="month-label">'+escHtml(inv.month)+'</span></td>'+
 '<td>'+escHtml(inv.date||'-')+'</td>'+
-'<td>'+(INVOICE_ALL_VIEW?'<select aria-label="发票状态" class="inline-select" data-invoice-status="'+eid+'" data-saved-status="'+escHtml(inv.status)+'" style="background:'+scol+'"><option value="\u672a\u62a5\u9500"'+unsel+'>\u672a\u62a5\u9500</option><option value="\u6b63\u5728\u62a5\u9500"'+insel+'>\u6b63\u5728\u62a5\u9500</option><option value="\u5df2\u62a5\u9500"'+resel+'>\u5df2\u62a5\u9500</option></select>':'<span class="badge" style="background:'+scol+'">'+escHtml(inv.status)+'</span>')+(inv.personal_progress && inv.personal_progress!==inv.status ? '<small class="d-block">'+escHtml(inv.personal_progress)+'</small>' : '')+(inv.archive_status ? '<small class="d-block">归档：'+escHtml(inv.archive_status)+'</small>' : '')+'</td>'+
-'<td>'+subHtml+'</td>'+
+'<td>'+(INVOICE_ALL_VIEW?'<small class="invoice-progress">项目报销</small><select aria-label="发票状态" class="inline-select" data-invoice-status="'+eid+'" data-saved-status="'+escHtml(inv.status)+'" style="background:'+scol+'"><option value="\u672a\u62a5\u9500"'+unsel+'>\u672a\u62a5\u9500</option><option value="\u6b63\u5728\u62a5\u9500"'+insel+'>\u6b63\u5728\u62a5\u9500</option><option value="\u5df2\u62a5\u9500"'+resel+'>\u5df2\u62a5\u9500</option></select>':'<span class="badge" style="background:'+scol+'">'+escHtml(inv.status)+'</span>')+(inv.personal_progress && inv.personal_progress!==inv.status ? '<small class="invoice-progress">个人付款 · '+escHtml(inv.personal_progress)+'</small>' : '')+(inv.archive_status ? '<small class="invoice-progress">项目报销 · '+escHtml(inv.archive_status)+'</small>' : '')+'</td>'+
+'<td>'+subHtml+assignment+'</td>'+
 '<td>'+escHtml(inv.category||'-')+'</td>'+
 '<td><span class="clickable" data-invoice-file="'+erp+'">'+escHtml(inv.vendor)+'</span></td>'+
 '<td class="amount-col">'+ah+'</td>'+
@@ -223,21 +229,71 @@ table.addEventListener('change',function(event){
 }
 function applyFilters(){loadInvoices(1);loadStats()}
 function debounceSearch(){clearTimeout(App.searchTimer);App.searchTimer=setTimeout(function(){loadInvoices(1)},400)}
-function renderPagination(total,page){var pg=document.getElementById('pagination'),tp=App.totalPages;if(tp<=1){pg.innerHTML='';return}var h='<span class="info">共 '+total+' 条 / '+tp+' 页</span>';h+='<button '+(page<=1?'disabled':'')+' onclick="loadInvoices('+(page-1)+')">上一页</button>';for(var i=1;i<=tp;i++){if(i===1||i===tp||(i>=page-2&&i<=page+2))h+='<button class="'+(i===page?'active':'')+'" onclick="loadInvoices('+i+')">'+i+'</button>';else if(i===page-3||i===page+3)h+='<span>...</span>'}h+='<button '+(page>=tp?'disabled':'')+' onclick="loadInvoices('+tp+')">末页</button>';pg.innerHTML=h}
+function renderPagination(total,page){
+  const pg=document.getElementById('pagination'), last=App.totalPages;
+  pg.innerHTML='';
+  if(last<=1)return;
+  function button(label,target,active=false){
+    const item=document.createElement('button');
+    item.type='button';
+    item.textContent=label;
+    item.disabled=target<1||target>last||(!active&&target===page);
+    if(active){item.className='active';item.setAttribute('aria-current','page');}
+    item.addEventListener('click',()=>loadInvoices(target));
+    pg.append(item);
+  }
+  const info=document.createElement('span');
+  info.className='info';
+  info.textContent='共 '+total+' 条 / '+last+' 页';
+  pg.append(info);
+  button('上一页',page-1);
+  for(let i=1;i<=last;i++){
+    if(i===1||i===last||Math.abs(i-page)<=2)button(String(i),i,i===page);
+    else if(Math.abs(i-page)===3)pg.append('…');
+  }
+  button('下一页',page+1);
+  if(last>2)button('末页',last);
+}
 
-function toggleOne(id,checked){
-  if(checked) App.selected[id]=App.pageRevisions?.get(id)||true;
-  else delete App.selected[id];
-  updateBatchBar();
+function toggleOne(id,checked,batch=false){
+  if(checked) {
+    App.selected[id]=App.pageRevisions?.get(id)||true;
+    (App.selectedRows ||= new Map()).set(id,App.pageInvoices?.get(id));
+  } else {
+    delete App.selected[id];
+    App.selectedRows?.delete(id);
+  }
+  if(!batch)updateBatchBar();
 }
 function toggleSelectAll(){
   const checked=document.getElementById('selectAll').checked;
   for(const cb of document.querySelectorAll('#invoiceTableBody [data-invoice-select]')){
     cb.checked=checked;
-    toggleOne(cb.dataset.invoiceSelect,checked);
+    toggleOne(cb.dataset.invoiceSelect,checked,true);
   }
+  updateBatchBar();
 }
-function updateBatchBar(){var b=document.getElementById('batchBar'),n=Object.keys(App.selected).length;if(n>0){b.classList.add('show');document.getElementById('batchCount').textContent='已选 '+n+' 张'}else{b.classList.remove('show')}}
+function updateBatchBar(){
+  const b=document.getElementById('batchBar'),n=Object.keys(App.selected).length;
+  const boxes=[...document.querySelectorAll('#invoiceTableBody [data-invoice-select]')];
+  let selected=0;
+  for(const box of boxes){
+    box.checked=!!App.selected[box.dataset.invoiceSelect];
+    box.closest('tr').classList.toggle('row-selected',box.checked);
+    if(box.checked)selected++;
+  }
+  const all=document.getElementById('selectAll');
+  all.checked=!!selected && selected===boxes.length;
+  all.indeterminate=!!selected && selected<boxes.length;
+  if(n){
+    b.classList.add('show');
+    document.getElementById('batchCount').textContent='已选 '+n+' 张';
+  }else{
+    b.classList.remove('show');
+    App.selectedRows?.clear();
+  }
+  window.InvoicePackages?.summary();
+}
 function clearSelection(){App.selected={};window.InvoiceCorrections?.resetBatch();updateBatchBar();loadInvoices(App.currentPage)}
 function escHtml(s){return BusinessUI.escape(s)}
 

@@ -14,6 +14,32 @@ async function api(page, url, data) {
   }, {url, data});
 }
 async function ready(page) { await page.locator('#task-create-panel[open][aria-busy="false"]').waitFor(); }
+async function checkDashboardLayout(page,width) {
+  // All three rectangles must describe the same layout, even during a reflow.
+  const layout=await page.evaluate(() => {
+    const result={scrollWidth:document.documentElement.scrollWidth,viewport:innerWidth};
+    if (innerWidth>=1280) {
+      const aside=document.querySelector('.ws-dashboard-aside');
+      const tips=[...aside.querySelectorAll(':scope > section')].filter(section=>section.textContent.includes('工作提示'));
+      if(tips.length!==1)throw Error('Expected one work hints section, got '+tips.length);
+      const recent=document.querySelector('[aria-label="近期任务"]').getBoundingClientRect();
+      const daily=aside.querySelector('.ws-dashboard-daily').getBoundingClientRect();
+      const tip=tips[0].getBoundingClientRect();
+      result.visible=[recent,daily,tip].every(rect=>rect.width>0&&rect.height>0);
+      result.gapX=daily.left-recent.right;
+      result.gapY=daily.top-tip.bottom;
+    }
+    return result;
+  });
+  const diagnostic='dashboard '+width+' '+JSON.stringify(layout);
+  assert.equal(layout.viewport,width,diagnostic);
+  assert.ok(layout.scrollWidth<=width+1,diagnostic);
+  if(width>=1280){
+    assert.ok(layout.visible,diagnostic);
+    assert.ok(layout.gapX>=0,diagnostic);
+    assert.ok(layout.gapY>=0,diagnostic);
+  }
+}
 (async () => {
   const server = spawn(process.env.REVIEW_PYTHON || 'python', ['-B', path.join(__dirname,'server.py')], {cwd:root, env:{...process.env,MAIL_MODE:'preview'},stdio:['ignore','pipe','pipe']});
   let browser, phoneBrowser, buffer='', log=''; const errors=[], checks=[];
@@ -25,7 +51,8 @@ async function ready(page) { await page.locator('#task-create-panel[open][aria-b
       server.once('exit',code=>{clearTimeout(timeout);reject(new Error('Server exit '+code+' '+log));});
     });
     browser=await chromium.launch({headless:true});
-    const page=await browser.newPage({viewport:{width:1280,height:900}});page.setDefaultTimeout(15000);
+    // This context deliberately intercepts API requests. pwa.cjs covers the real worker.
+    const page=await browser.newPage({viewport:{width:1280,height:900},serviceWorkers:'block'});page.setDefaultTimeout(15000);
     page.on('pageerror',error=>errors.push(error.message));
     await page.goto(base+'/login');
     await page.locator('[name=username]').fill('admin');await page.locator('[name=password]').fill('browser-test-initial');await page.locator('#login-form [type=submit]').click();await page.waitForURL('**/account');
@@ -167,11 +194,29 @@ async function ready(page) { await page.locator('#task-create-panel[open][aria-b
 
     await page.locator('#modal [data-close]').click();
     for(const width of [375,390,767,768,850,1280,1606]) {
-      await page.setViewportSize({width,height:900});await page.goto(base+'/');await page.locator('#daily-dashboard .daily-card').waitFor();
-      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'dashboard overflow '+width);
-      if(width>=1280){const recent=await page.locator('[aria-label="近期任务"]').boundingBox(),daily=await page.locator('.ws-dashboard-daily').boundingBox(),tip=await page.locator('.ws-dashboard-aside > section').filter({hasText:'工作提示'}).boundingBox();assert.ok(daily.x>recent.x);assert.ok(daily.y>=tip.y+tip.height);}
+      await page.setViewportSize({width,height:900});
+      // Exercise both sides of the layout shift caused by the admin shortcuts.
+      const links=width===1280?Promise.withResolvers():null;
+      if(links)await page.route('**/api/workspace/quick-links',async route=>{
+        await links.promise;
+        await route.continue();
+      },{times:1});
+      try{
+        await page.goto(base+'/');
+        await page.locator('#daily-dashboard .daily-card').waitFor();
+        await page.locator('#dashboard-task-list [data-dashboard-task]').first().waitFor();
+        await page.locator('#countdown-save:enabled').waitFor({state:'attached'});
+        if(links){
+          assert.equal(await page.locator('#quick-links').isVisible(),false);
+          await checkDashboardLayout(page,width);
+        }
+      }finally{
+        links?.resolve();
+      }
+      await page.locator('#quick-links-edit:enabled').waitFor();
+      await checkDashboardLayout(page,width);
     }
-    checks.push('dashboard daily block below work hints on right at 1280/1606; no overflow at seven widths');
+    checks.push('dashboard daily block below work hints on right at 1280/1606, including late quick links; no overflow at seven widths');
 
     // Dashboard preview uses the existing edit modal; overview links retain scope.
     await page.goto(base+'/');
