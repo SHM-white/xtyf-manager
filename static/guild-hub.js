@@ -1337,6 +1337,7 @@
     }
 
     if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (document.querySelector('dialog[open], .modal.open, [role="dialog"][aria-modal="true"]:not([hidden], [hidden] *, #modal-mask.hidden *)')) return;
     if (focused?.matches('input, textarea, select') || focused?.isContentEditable) return;
 
     const search = searchInputIds.map(id => document.getElementById(id))
