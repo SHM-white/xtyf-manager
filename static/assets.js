@@ -1146,17 +1146,20 @@
   });
   document.addEventListener('keydown',event=>{
     if(event.defaultPrevented||event.isComposing)return;
-    const searchInput=filter.elements.q, focused=document.activeElement;
+    const searchInput=filter?.elements?.q;
     if(!searchInput)return;
-    if(event.key==='Escape'&&event.target===searchInput&&focused===searchInput&&searchInput.value){
+    if(event.key==='Escape'&&event.target===searchInput&&document.activeElement===searchInput&&searchInput.value){
       event.preventDefault();
       searchInput.value='';
       searchInput.dispatchEvent(new Event('input',{bubbles:true}));
       return;
     }
     if(event.key!=='/'||event.ctrlKey||event.metaKey||event.altKey)return;
-    if(focused?.matches('input, textarea, select')||focused?.isContentEditable)return;
-    if(!searchInput.getClientRects().length||getComputedStyle(searchInput).visibility!=='visible')return;
+    const focused=document.activeElement;
+    if(focused?.matches('input, textarea, select')||focused?.isContentEditable||document.querySelector('dialog[open]'))return;
+    if(!searchInput.getClientRects().length)return;
+    const {visibility}=getComputedStyle(searchInput);
+    if(visibility==='hidden'||visibility==='collapse')return;
     searchInput.focus();
     if(document.activeElement!==searchInput)return;
     event.preventDefault();
