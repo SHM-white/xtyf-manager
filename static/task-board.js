@@ -396,6 +396,7 @@ function bindBoard() {
       return;
     }
     if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    if (document.querySelector('dialog[open], .modal.open, [role="dialog"][aria-modal="true"]:not([hidden], [hidden] *, #modal-mask.hidden *)')) return;
     if (focused?.matches("input, textarea, select") || focused?.isContentEditable) return;
     searchInput.focus();
     if (document.activeElement !== searchInput) return;
