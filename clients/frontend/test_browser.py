@@ -235,6 +235,23 @@ def run():
             frame.locator('#invoiceTrashClose').click()
             updated.wait_for()
             results.append('designated invoice corrections, soft deletion and restore through native bridge')
+            updated.locator('[data-invoice-select]').check()
+            frame.locator('#packageOpen').click()
+            frame.locator('#packageProject').fill('客户端测试项目')
+            frame.locator('#packageRecipient').fill('测试经办人')
+            frame.locator('#packageConfirm').check()
+            frame.locator('#packageSubmit').click()
+            frame.locator('#packageTitle').filter(has_text='已登记分配').wait_for()
+            frame.locator('#packageClose').click()
+            frame.locator('#packageHistory').click()
+            frame.locator('#packageList').get_by_text('客户端测试项目',exact=False).wait_for()
+            downloads=[args for action,args in state['calls'] if action=='download' and
+                       args['path'].startswith('/invoices/api/packages/')]
+            assert len(downloads)==1 and downloads[0]['filename'].endswith('.zip'),downloads
+            with client.get(downloads[0]['path']) as response:
+                assert response.status_code==200 and response.data.startswith(b'PK'),response.status_code
+            frame.locator('#packageClose').click()
+            results.append('selected invoice assignment, history and ZIP download via simulated native bridge')
             frame.locator('#fileInput').evaluate("""el => {
                 // Inspect the native selection before the invoice upload consumes it.
                 el.addEventListener('change', event => event.stopImmediatePropagation(), {capture: true, once: true});

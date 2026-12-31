@@ -159,7 +159,7 @@ def build(output=DIST):
             content = adapt_script(path.read_text(encoding="utf-8-sig"))
             if path.name == "business-ui.js":
                 start, end = content.index('  async function download('), content.index('  document.addEventListener("click"')
-                content = content[:start] + '  async function download(url,filename="download"){return action("download:"+url,[],()=>window.XTYF.download(url,filename));}\n' + content[end:]
+                content = content[:start] + '  async function download(url,filename="download",report=notify){return action("download:"+url,[],()=>window.XTYF.download(url,filename),report);}\n' + content[end:]
             if path.name == "invoices.js":
                 content = content.replace("handleFiles(event.dataTransfer.files)", "window.XTYF.pickInvoiceFiles()")
             if path.name == "discussions.js":

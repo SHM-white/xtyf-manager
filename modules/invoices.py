@@ -46,7 +46,8 @@ from urllib.parse import quote
 
 from common import ROLE_NAMES, current_user, get_db
 from modules.security import can_correct_invoices, has_permission
-from modules import invoice_jobs, invoice_trash
+from modules import invoice_jobs, invoice_trash, invoice_packages
+from modules.invoice_matching import suggest
 from modules.invoice_storage import MONTH_PATTERN, InvoiceFileLock, iter_invoice_pdfs, write_invoice_archive
 from modules.csv_security import safe_csv_cell
 from modules.money import MAX_CENTS, to_cents, format_cents, decimal_amount, money_fields, money_json
@@ -1137,12 +1138,13 @@ def _read_invoice_snapshot(user, *, include_personal_key=False, internal_review=
     if 'records' not in snapshot:
         return None
     finance = _is_finance(user)
-    if finance and request.endpoint == 'invoices.api_invoices' and not _personal_view():
-        g.invoice_page_meta = meta
-        g.invoice_page_identities = snapshot.get('identities', {})
     names = {row['id']: row['name'] for row in get_db().execute('SELECT id,name FROM members')}
     result = []
     identities = snapshot.get('identities', {})
+    if finance and request.endpoint == 'invoices.api_invoices' and not _personal_view():
+        g.invoice_page_meta = meta
+    if include_personal_key or hasattr(g, 'invoice_page_meta'):
+        g.invoice_page_identities = identities
     for original in snapshot['records']:
         item = dict(original)
         owner = meta.get(item['id'], {})
@@ -1201,6 +1203,17 @@ def invoice_selection_id(invoice):
     """Opaque applicant-side reference. Never store an invoice's filename in a draft."""
     message = f"invoice-selection\0{invoice['submitter_id']}\0{invoice['personal_invoice_key']}".encode()
     return hmac.digest(current_app.secret_key.encode(), message, 'sha256').hex()
+
+
+def payment_revision(invoice, *, live=False):
+    """Bind the reviewed fields, logical invoice and physical PDF independently of unrelated scans."""
+    key = invoice['id']
+    identity = g.invoice_page_identities.get(key)
+    if not identity or (live and (_snapshot_identity(key, invoice) or {}).get('file') != identity['file']):
+        return None
+    fields = [invoice.get(name) for name in ('id', 'personal_invoice_key', 'submitter_id', 'amount_cents',
+                                            'date', 'vendor', 'invoice_number', 'status')]
+    return hashlib.sha256(json.dumps([fields, identity['file']]).encode()).hexdigest()
 
 
 def ensure_personal_invoice_keys(invoice_ids):
@@ -1402,6 +1415,13 @@ def index():
 
 
 # ==================== 列表 / 统计 / 提交人 ====================
+def _package_reference(key):
+    entry = g.invoice_page_meta.get(key, {})
+    identity = g.invoice_page_identities.get(key, {})
+    return {'personal_invoice_key': entry.get('personal_invoice_key'),
+            'invoice_number': entry.get('invoice_number'), 'file': identity.get('file')}
+
+
 @bp.route('/api/invoices')
 # ---- 列表：成员仅返回自己的（服务端过滤 submitter）----
 def api_invoices():
@@ -1469,11 +1489,45 @@ def api_invoices():
     start = (page - 1) * per_page
     end = start + per_page
     rows = result[start:end]
+    budget = request.args.get('package_budget')
+    can_package = hasattr(g, 'invoice_page_meta') and can_correct_invoices(current_user())
+    claims = invoice_packages.active(get_db()) if can_package else {}
+    if budget is not None:
+        if not can_package:
+            return jsonify(error='仅指定的财务账号可使用项目配票'), 403
+        if g.invoice_snapshot_state != 'current':
+            return jsonify(error='请等待发票清单更新完成'), 503
+        try:
+            target = to_cents(budget, positive=True)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        candidates = []
+        seen = set()
+        for row in result:
+            if row['status'] != '未报销' or int(row['amount_cents']) <= 0:
+                continue
+            keys = set(invoice_packages.tokens(_package_reference(row['id'])))
+            if not keys.intersection(claims) and not keys.intersection(seen):
+                candidates.append(row)
+                seen.update(keys)
+        rows = suggest(candidates, target)
+        total = len(rows)
+        page, per_page = 1, 100
     if rows and hasattr(g, 'invoice_page_meta'):
+        from modules.funds import personal_invoice_progress
+        try:
+            progress = personal_invoice_progress()
+        except sqlite3.Error:
+            progress = None
         meta = g.invoice_page_meta
         for row in rows:
             entry = meta.get(row['id'], {})
             row['revision'] = _invoice_revision(row['id'], entry, g.invoice_page_identities.get(row['id']))
+            row['personal_progress'] = (progress.get(entry.get('personal_invoice_key'), '未个人报销')
+                                        if progress is not None else '个人状态暂不可用')
+            if can_package:
+                row['package_revision'] = invoice_packages.revision(row, row['revision'])
+                row['assignment'] = invoice_packages.assigned(claims, _package_reference(row['id']))
             if inv_id:
                 row['history'] = entry.get('correction_history', [])
                 try:
@@ -2699,6 +2753,142 @@ def api_export_zip():
                              download_name=f'invoices_{stamp}.zip')
         response.call_on_close(out.close)
         return response
+    except BaseException:
+        out.close()
+        raise
+
+
+def _matching_package_identity(row, entry, expected):
+    identity = _snapshot_identity(row['id'], entry)
+    if not identity:
+        return None
+
+    def matches(metadata):
+        source = _invoice_revision(row['id'], metadata, identity)
+        return invoice_packages.revision(row, source) == expected
+
+    if matches(entry):
+        return identity
+    # The first funds lookup gives legacy PDFs an internal key. A selection
+    # made before that lookup is still valid if that is the only change.
+    if entry.get('personal_invoice_key'):
+        legacy = dict(entry)
+        del legacy['personal_invoice_key']
+        if matches(legacy):
+            return identity
+    return None
+
+
+def _package_item(row, entry, expected):
+    label = row['invoice_number'] or row['filename']
+    path = _active_pdf_path(row['id'])
+    if not path or not os.path.isfile(path):
+        raise invoice_packages.Conflict(f'发票 {label} 原件不存在')
+    if row['status'] != '未报销' or int(row['amount_cents']) <= 0:
+        raise invoice_packages.Conflict(f'发票 {label} 须为未报销且金额大于零')
+    identity = _matching_package_identity(row, entry, expected)
+    if not identity:
+        raise invoice_packages.Conflict(f'发票 {label} 已变化，请重新核对')
+    item = {name: row[name] for name in ('id', 'filename', 'amount_cents', 'vendor', 'date', 'invoice_number')}
+    item.update(personal_invoice_key=entry.get('personal_invoice_key'), revision=expected,
+                file=identity['file'], digest=invoice_trash.digest(path))
+    return item
+
+
+def _package_catalog():
+    rows = _read_invoice_snapshot(current_user())
+    if rows is None or g.invoice_snapshot_state != 'current':
+        raise RuntimeError('发票清单尚未更新完成')
+    return {row['id']: row for row in rows}, load_meta()
+
+
+@bp.route('/api/packages', methods=['GET', 'POST'])
+@corrector_required
+def api_packages():
+    db = get_db()
+    if request.method == 'GET':
+        page = request.args.get('page', default=1, type=int)
+        if not 1 <= page <= 100000000:
+            return jsonify(error='页码无效'), 400
+        rows = db.execute('SELECT * FROM invoice_packages ORDER BY id DESC LIMIT 11 OFFSET ?',
+                          ((page - 1) * 10,)).fetchall()
+        return jsonify(data=[invoice_packages.public_record(row) for row in rows[:10]], more=len(rows) > 10)
+    try:
+        project, recipient, selections = invoice_packages.validate(request.get_json(silent=True))
+        catalog, meta = _package_catalog()
+        items = []
+        for key, revision in selections.items():
+            if key not in catalog:
+                raise invoice_packages.Conflict(f'发票 {os.path.basename(key)} 已移动或删除，请重新核对')
+            items.append(_package_item(catalog[key], meta.get(key, {}), revision))
+        actor = current_user()
+        if not can_correct_invoices(actor):
+            return jsonify(error='发票管理授权已变化'), 403
+        package_id = invoice_packages.create(db, actor, project, recipient, items)
+        if hasattr(g, 'audit_details'):
+            g.audit_details = dict(package_id=package_id, invoice_count=len(items))
+        row = db.execute('SELECT * FROM invoice_packages WHERE id=?', (package_id,)).fetchone()
+        return jsonify(success=True, data=invoice_packages.public_record(row))
+    except invoice_packages.Conflict as exc:
+        return jsonify(error=str(exc)), 409
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except (OSError, RuntimeError, sqlite3.Error):
+        current_app.logger.exception('创建项目发票包失败')
+        return jsonify(error='无法完成打包，请先核对打包记录'), 503
+
+
+@bp.post('/api/packages/<int:package_id>/revoke')
+@corrector_required
+def api_package_revoke(package_id):
+    if package_id > 2**63 - 1:
+        return jsonify(error='打包记录不存在'), 404
+    try:
+        invoice_packages.revoke(get_db(), current_user(), package_id, money_json().get('reason'))
+    except invoice_packages.Conflict as exc:
+        return jsonify(error=str(exc)), 409
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    return jsonify(success=True)
+
+
+@bp.get('/api/packages/<int:package_id>/download')
+@corrector_required
+def api_package_download(package_id):
+    if package_id > 2**63 - 1:
+        return jsonify(error='打包记录不存在'), 404
+    package = get_db().execute('SELECT * FROM invoice_packages WHERE id=?', (package_id,)).fetchone()
+    if not package or package['revoked_at']:
+        return jsonify(error='打包记录不存在或已撤销'), 409
+    out = tempfile.TemporaryFile()
+    try:
+        catalog, meta = _package_catalog()
+        items = json.loads(package['manifest'])
+        paths = []
+        for item in items:
+            key = item['id']
+            row = catalog.get(key)
+            path = _active_pdf_path(key)
+            if (not path or not row or row['status'] != '未报销' or
+                    not _matching_package_identity(row, meta.get(key, {}), item['revision'])):
+                raise invoice_packages.Conflict(f"发票 {item['filename']} 已变动，无法下载原批次，请核对")
+            paths.append(path)
+        invoice_packages.write_zip(out, package, items, paths)
+        if not can_correct_invoices(current_user()):
+            out.close()
+            return jsonify(error='发票管理授权已变化'), 403
+        response = send_file(out, mimetype='application/zip', as_attachment=True,
+                             download_name=invoice_packages.public_record(package)['download_name'])
+        response.headers['Cache-Control'] = 'private, no-store'
+        response.call_on_close(out.close)
+        return response
+    except invoice_packages.Conflict as exc:
+        out.close()
+        return jsonify(error=str(exc)), 409
+    except (RuntimeError, OSError, sqlite3.Error, ValueError):
+        out.close()
+        current_app.logger.exception('下载项目发票包失败')
+        return jsonify(error='请从打包记录重试下载，无需重复分配'), 503
     except BaseException:
         out.close()
         raise

@@ -99,15 +99,22 @@ async function cacheSnapshot(target) {
   await page.goto(base+'/association/');
   await page.locator('#hall').waitFor();await controlled(page);
   await page.evaluate(async()=>{await XTYFPwaLocal.owner();});
-  const shareNavigation=page.waitForEvent('domcontentloaded');
-  await page.evaluate(({action,fixture})=>{
-   const form=document.createElement('form');form.method='post';form.action=action;form.enctype='multipart/form-data';
-   const input=document.createElement('input');input.type='file';input.name='images';
-   const files=new DataTransfer(), bytes=Uint8Array.from(atob(fixture),letter=>letter.charCodeAt(0));
-   files.items.add(new File([bytes],'pwa-shared.png',{type:'image/png'}));input.files=files.files;
-   form.append(input);document.body.append(form);form.requestSubmit();
-  },{action:shareTarget.action,fixture:sharedPng});
-  await shareNavigation;
+  async function submitSharedImage(padding=0) {
+   const navigation=page.waitForEvent('domcontentloaded');
+   await page.evaluate(({action,fixture,padding})=>{
+    const form=document.createElement('form');form.method='post';form.action=action;form.enctype='multipart/form-data';
+    const input=document.createElement('input');input.type='file';input.name='images';
+    const files=new DataTransfer(), bytes=Uint8Array.from(atob(fixture),letter=>letter.charCodeAt(0));
+    files.items.add(new File([bytes,new Uint8Array(padding)],'pwa-shared.png',{type:'image/png'}));input.files=files.files;
+    form.append(input);document.body.append(form);form.requestSubmit();
+   },{action:shareTarget.action,fixture:sharedPng,padding});
+   await navigation;
+  }
+  await submitSharedImage(6*1024*1024);
+  await page.locator('#speech').filter({hasText:'分享的图片超过'}).waitFor();
+  assert.equal(await page.evaluate(async()=>(await XTYFPwaLocal.list('tavern-incoming-shares')).length),0);
+  passed.push('oversized browser share is rejected without a pending image');
+  await submitSharedImage();
   await page.locator('#entries [role=status]').filter({hasText:'pwa-shared.png'}).waitFor();
   await page.locator('#entries .title-plank').filter({hasText:shareFixture.title}).click();
   const sharedSummary=page.locator('#delivery [data-pwa-draft-files]').filter({hasText:'pwa-shared.png'});

@@ -134,6 +134,20 @@
 </section>
 {% endif %}
 
+{% if can_correct_invoices %}
+<section class="invoice-jobs finance-only package-tools" aria-labelledby="packageToolsTitle">
+  <div class="invoice-jobs-head">
+    <h2 id="packageToolsTitle">项目报销</h2>
+    <label for="packageBudget">预算（元）</label>
+    <input id="packageBudget" type="text" maxlength="22" inputmode="decimal" placeholder="输入目标金额">
+    <button type="button" id="packageSuggest">按预算配票</button>
+    <button type="button" id="packageHistory">打包记录</button>
+    <button type="button" id="packageOpen" class="btn-accent" disabled>打包选中发票</button>
+  </div>
+  <p>按下方筛选条件，从未分配、未报销的发票中推荐。也可以跨页勾选，最多打包 100 张。</p>
+  <strong id="packageSummary" role="status"></strong>
+</section>
+{% endif %}
 <div class="batch-bar finance-only" id="batchBar">
 <span id="batchCount">已选 0 张</span>
 <select id="batchStatus" aria-label="批量修改状态"><option value="">-- 批量改状态 --</option><option value="未报销">未报销</option><option value="正在报销">正在报销</option><option value="已报销">已报销</option></select>
@@ -180,7 +194,7 @@
 <div class="table-wrap">
 <table>
 <thead><tr>
-<th class="col-check" style="width:32px"><input type="checkbox" id="selectAll" aria-label="全选发票" data-action="select-all-invoices" title="全选"></th>
+<th class="col-check" style="width:32px"><input type="checkbox" id="selectAll" aria-label="全选发票" data-action="select-all-invoices" title="全选本页"></th>
 <th class="sortable-header" data-sort="month" aria-sort="none"><button type="button" class="sort-head" data-action="set-invoice-sort">月份<span class="sort-indicator" aria-hidden="true"></span></button></th>
 <th class="sortable-header" data-sort="date" aria-sort="descending"><button type="button" class="sort-head" data-action="set-invoice-sort">日期<span class="sort-indicator" aria-hidden="true"> ↓</span></button></th>
 <th class="sortable-header" data-sort="status" aria-sort="none"><button type="button" class="sort-head" data-action="set-invoice-sort">状态<span class="sort-indicator" aria-hidden="true"></span></button></th>
@@ -321,6 +335,29 @@
   </div>
 </dialog>
 {% endif %}
+{% if can_correct_invoices %}
+<dialog class="modal" id="packageModal" aria-labelledby="packageTitle">
+  <div class="modal-content">
+    <div class="modal-header">
+      <h2 id="packageTitle">打包选中发票</h2>
+      <button class="modal-close" type="button" id="packageClose" aria-label="关闭">&times;</button>
+    </div>
+    <p class="invoice-note" id="packageNote"></p>
+    <div id="packageList"></div>
+    <p id="packageError" role="alert" hidden></p>
+    <form id="packageForm" hidden>
+      <div class="detail-grid">
+        <div class="field"><label for="packageProject">项目名称</label><input id="packageProject" required maxlength="80"></div>
+        <div class="field"><label for="packageRecipient">接收人</label><input id="packageRecipient" required maxlength="64"></div>
+        <label class="field full"><input type="checkbox" id="packageConfirm" required> 已核对原件，所选发票均属于该项目的实际支出</label>
+      </div>
+      <p class="invoice-note">生成 ZIP 和明细表，并登记分配。不会修改提交人、报销状态或自动发送文件。</p>
+      <div class="detail-actions"><button class="btn-save" id="packageSubmit" type="submit">确认分配并下载</button></div>
+    </form>
+    <div id="packageActions" class="detail-actions"></div>
+  </div>
+</dialog>
+{% endif %}
 <div class="toast" id="toast"></div>
 {% if is_finance %}
 <dialog class="modal" id="invoiceAuditDialog" aria-modal="true" aria-labelledby="invoiceAuditTitle"><div class="modal-content wide">
@@ -350,5 +387,6 @@
 <script src="{{ asset_url('invoice-polling.js') }}"></script>
 <script src="{{ asset_url('invoice-corrections.js') }}"></script>
 <script src="{{ asset_url('invoices.js') }}"></script>
+{% if can_correct_invoices %}<script src="{{ asset_url('invoice-packages.js') }}"></script>{% endif %}
 </body>
 </html>

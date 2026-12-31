@@ -20,15 +20,33 @@ module.exports=async function({page,api,post,base,campus,label}){
     await page.locator('#asset-form-status').filter({hasText:'结果尚未确认'}).waitFor();
     await page.locator('#asset-save').click();
     await page.waitForFunction(()=>!document.querySelector('#asset-save').disabled);
-    await page.reload();await page.locator('#asset-pending-retry').waitFor();
+    await page.reload();
+    await page.locator('#asset-status').filter({hasText:'数据已更新'}).waitFor();
+    await page.locator('#asset-pending-retry').waitFor();
     await page.locator('#asset-pending-retry').click();
-    await page.locator('#asset-save').click();
-    await page.locator('#asset-pending').waitFor({state:'hidden'});
-    assert.equal(requests.length,3);assert.deepEqual(requests[0],requests[1]);assert.deepEqual(requests[0],requests[2]);
-    const stock=(await(await api.get('/api/assets/items/'+item)).json()).campuses.find(c=>c.id===campus);
-    assert.equal(stock.available,10);
-    const events=(await(await api.get('/api/assets/events?item_id='+item)).json()).events;
-    assert.equal(events.filter(e=>e.action==='receive').length,1);
+    // In one case keep the page's post-save read behind the independent API checks.
+    const detailUrl='**/api/assets/items/'+item;
+    const detail=kind==='server'?Promise.withResolvers():null;
+    if(detail)await page.route(detailUrl,async route=>{
+      await detail.promise;
+      await route.continue();
+    },{times:1});
+    try{
+      await Promise.all([page.waitForRequest(detailUrl),page.locator('#asset-save').click()]);
+      await page.locator('#asset-pending').waitFor({state:'hidden'});
+      assert.equal(requests.length,3);assert.deepEqual(requests[0],requests[1]);assert.deepEqual(requests[0],requests[2]);
+      const stock=(await(await api.get('/api/assets/items/'+item)).json()).campuses.find(c=>c.id===campus);
+      assert.equal(stock.available,10);
+      const events=(await(await api.get('/api/assets/events?item_id='+item)).json()).events;
+      assert.equal(events.filter(e=>e.action==='receive').length,1);
+      if(detail)assert.equal(await page.locator('#asset-content').getAttribute('aria-busy'),'true');
+    }finally{
+      detail?.resolve();
+    }
+    // Clearing the pending receipt precedes the refresh of stock, loans and events.
+    await page.locator('#asset-status').filter({hasText:'已保存。'}).waitFor();
+    const card=page.locator('.asset-campus-card').filter({has:page.locator(`[data-action=receive][data-id="${campus}"]`)});
+    assert.match(await card.locator('.asset-count').textContent(),/^10\s*个$/);
     await page.unroute('**/api/assets/operations',handler);
   }
 };

@@ -29,7 +29,8 @@ PUBLIC_READ_ENDPOINTS = PUBLIC_ENDPOINTS | CACHEABLE_UI_ENDPOINTS | {"static"}
 PERMISSIONS = {"funds.review": "资金审核", "invoices.manage": "发票管理", "assets.manage": "资产管理",
                "guild.manage": "协会管理"}
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
-AUDITED_READS = {"funds.export_csv", "invoices.api_export_download", "invoices.api_export_zip"}
+AUDITED_READS = {"funds.export_csv", "invoices.api_export_download", "invoices.api_export_zip",
+                 "invoices.api_package_download"}
 AUDIT_FIELDS = {"id", "ids", "member_id", "record_type", "amount", "invoice_count",
                 "record_date", "status", "submitter_id", "permissions", "role",
                 "is_active", "type", "job_type", "group_ids", "project_ids"}

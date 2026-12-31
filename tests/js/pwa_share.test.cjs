@@ -94,3 +94,64 @@ test('rejects multiple, mismatched and oversized files including a request with 
   }
   assert.equal(f.stored.size, 0);
 });
+
+test('an oversized native FormData request releases its reader and the next share can be exactly 5 MiB', async () => {
+  const f = fixture();
+  const limit = 5 * 1024 * 1024;
+  const photo = size => new File([png, Buffer.alloc(size - png.length)], 'photo.png', {type: 'image/png'});
+  const rejected = shareRequest([photo(limit + 64 * 1024)]);
+  assert.equal(rejected.headers.get('Content-Length'), null);
+  assert.equal(redirectCode(await f.receive(rejected)), 'size');
+  assert.equal(rejected.body.locked, false);
+  assert.equal(f.stored.size, 0);
+
+  const accepted = shareRequest([photo(limit)]);
+  const id = redirectCode(await f.receive(accepted));
+  assert.equal(accepted.body.locked, false);
+  assert.equal(f.stored.get(id).file.size, limit);
+  assert.equal(f.stored.size, 1);
+});
+
+test('share navigations stop at the request limit, including when the length header is missing', async () => {
+  const f = fixture();
+  const limit = 5 * 1024 * 1024 + 64 * 1024;
+  for (const knownLength of [true, false]) {
+    const headers = new Headers({'Content-Type': 'multipart/form-data; boundary=share'});
+    if (knownLength) headers.set('Content-Length', String(limit + 1));
+    let reads = 0, cancellations = 0;
+    const body = new ReadableStream({
+      pull(controller) {
+        reads++;
+        if (reads > 2) throw new Error('read beyond the request limit');
+        controller.enqueue(new Uint8Array(reads === 1 ? limit : 1));
+      },
+      cancel() { cancellations++; },
+    }, {highWaterMark: 0});
+    const result = await f.receive({url, headers, mode: 'navigate', body});
+    assert.equal(redirectCode(result), 'size');
+    assert.equal(reads, knownLength ? 0 : 2);
+    assert.equal(cancellations, 1);
+    assert.equal(body.locked, false);
+  }
+  assert.equal(f.stored.size, 0);
+});
+
+test('an interrupted image stream releases the reader and a rejected cancellation still reports size', async () => {
+  const f = fixture();
+  const headers = new Headers({'Content-Type': 'multipart/form-data; boundary=share'});
+  const receive = body => f.receive({url, headers, mode: 'navigate', body});
+  const interrupted = new ReadableStream({
+    pull(controller) { controller.error(new Error('connection lost')); },
+  });
+  assert.equal(redirectCode(await receive(interrupted)), 'format');
+  assert.equal(interrupted.locked, false);
+
+  headers.set('Content-Length', String(6 * 1024 * 1024));
+  let cancelled = false;
+  const disconnecting = new ReadableStream({
+    async cancel() { cancelled = true; throw new Error('already disconnected'); },
+  });
+  assert.equal(redirectCode(await receive(disconnecting)), 'size');
+  assert.equal(cancelled, true);
+  assert.equal(f.stored.size, 0);
+});

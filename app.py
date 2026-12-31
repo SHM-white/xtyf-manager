@@ -39,6 +39,7 @@ from modules.client_address import client_address, parse_trusted_proxies
 from modules.task_validation import InvalidIdError, parse_id
 from modules.invoices import bp as invoices_bp, migrate_invoice_owners, start_invoice_worker
 from modules.invoice_jobs import migrate as migrate_invoice_jobs
+from modules.invoice_packages import migrate as migrate_invoice_packages
 from modules.asset_bom_audit import audit_bom, export_bom_findings_csv
 from modules.asset_supplier_jobs import start_supplier_refresh_worker
 from modules.discussions import discussions_bp
@@ -399,6 +400,7 @@ def init_db():
         migrate_assets(db)
         migrate_invoice_owners(db)
         migrate_invoice_jobs(db)
+        migrate_invoice_packages(db)
         cleanup_audit_rows(db)
         # Hot read paths (dashboard tree, status filters, attachment lookups)
         # would otherwise scan the whole table on every 5s poll.
