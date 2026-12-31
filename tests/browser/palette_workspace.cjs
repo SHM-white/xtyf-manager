@@ -97,8 +97,8 @@ async function assertClarityNavigation(page, base) {
   await trash.click();
   await page.locator('#invoiceTrashModal[open]').waitFor();
   await page.locator('#invoiceTrashClose').click();
-  for (const handler of ['scanDuplicates','organizeFiles','refreshPDF']) {
-    const selector = 'button[onclick="'+handler+'()"]';
+  for (const action of ['scan-invoice-duplicates', 'organize-invoice-files', 'refresh-invoice-pdf']) {
+    const selector = 'button[data-action="'+action+'"]';
     assert.equal(await page.locator(selector).count(),1);
     await page.locator('.invoice-jobs-head '+selector).waitFor();
   }

@@ -266,20 +266,9 @@ init_security(app)
 
 
 def asset_url(filename):
-    """Build a static URL versioned by the file's modification time."""
-    from stat import S_ISREG
-
+    """Use the public asset cache's content version for local URLs."""
     if filename.lower().startswith(("http://", "https://", "//")):
         return filename
-
-    path = os.path.join(app.static_folder, filename)
-    try:
-        asset_stat = os.stat(path)
-    except (OSError, ValueError):
-        pass
-    else:
-        if S_ISREG(asset_stat.st_mode) and os.access(path, os.R_OK):
-            return url_for("static", filename=filename, v=int(asset_stat.st_mtime))
     return url_for("static", filename=filename)
 
 

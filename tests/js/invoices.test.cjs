@@ -19,10 +19,12 @@ function invoicePage(invoice) {
     });
     return elements.get(id);
   };
+  element("invoices-bootstrap").textContent = JSON.stringify({
+    IS_FINANCE: false, ME_ID: 1, ME_NAME: "测试成员",
+  });
   const context = {
     BusinessUI: { escape: (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])) }, console, URLSearchParams, encodeURIComponent,
     setTimeout() {}, clearTimeout() {},
-    IS_FINANCE: false, ME_ID: 1, ME_NAME: "测试成员",
     Money: { compare() { return 1; }, format(value) { return value; } },
     document: { getElementById: element, querySelectorAll() { return []; }, querySelector() { return null; }, addEventListener() {} },
     fetch: async () => ({ ok: true, json: async () => ({
@@ -32,13 +34,10 @@ function invoicePage(invoice) {
   context.window = context;
   context.BusinessUI = {fetch: context.fetch, escape: (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))};
   vm.createContext(context);
-  // Skip app startup (which triggers unrelated stats queries); keep all
-  // actual rendering, escaping and openFile functions under test.
-  const startup = script.indexOf("window.IS_FINANCE=window.IS_FINANCE||false");
-  const afterStartup = script.indexOf("function invoiceOwnerOptions(");
-  assert.ok(startup > 0 && afterStartup > startup);
-  vm.runInContext(script.slice(0, startup) + script.slice(afterStartup), context,
-    { filename: "invoices.js" });
+  // Load the list and its bootstrap without starting unrelated page requests.
+  const uploadSection = script.indexOf("async function handleFiles(");
+  assert.ok(uploadSection > 0);
+  vm.runInContext(script.slice(0, uploadSection), context, { filename: "invoices.js" });
   return { context, element };
 }
 
