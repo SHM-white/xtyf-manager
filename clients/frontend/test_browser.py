@@ -235,7 +235,11 @@ def run():
             frame.locator('#invoiceTrashClose').click()
             updated.wait_for()
             results.append('designated invoice corrections, soft deletion and restore through native bridge')
-            frame.locator('#fileInput').evaluate("el=>{el.onchange=null;el.click();}")
+            frame.locator('#fileInput').evaluate("""el => {
+                // Inspect the native selection before the invoice upload consumes it.
+                el.addEventListener('change', event => event.stopImmediatePropagation(), {capture: true, once: true});
+                el.click();
+            }""")
             wait_until(page,"document.querySelector('#page-host iframe').contentDocument.getElementById('fileInput').files.length===1")
             multipart=frame.locator('body').evaluate("async()=>{const fd=new FormData();fd.append('note','测试');fd.append('file',document.getElementById('fileInput').files[0]);return (await fetch('/__upload_test',{method:'POST',body:fd})).json();}")
             assert multipart['fields']==[{'name':'note','value':'测试'}],multipart
