@@ -9,10 +9,10 @@ function setup() {
   const requests = [], listeners = {}, classes = new Set(['active']);
   const image = {style: {}, src: ''}, empty = {style: {}, textContent: ''};
   const button = {classList: {add() {}, remove() {}}};
-  const nodes = {chartImg: image, chartEmp: empty, 't-charts': {classList: {contains: (v) => classes.has(v)}}};
+  const nodes = {chartImg: image, chartEmp: empty, 't-charts': {classList: {contains: (v) => classes.has(v)}},
+    'funds-bootstrap': {textContent: JSON.stringify({name: 'Admin'})}};
   const context = {URLSearchParams, AbortController, setTimeout, clearTimeout, addEventListener(){},
-    XTYF_USER: {name: 'Admin'},
-    document: {documentElement: {dataset: {palette: 'silver'}},
+    document: {readyState: 'loading', documentElement: {dataset: {palette: 'silver'}},
       addEventListener(name, callback) { listeners[name] = callback; },
       querySelectorAll() { return [button]; }, querySelector() { return button; },
       getElementById(id) { return nodes[id]; }},

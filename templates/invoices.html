@@ -2,22 +2,24 @@
 {% set clarity = me and me.workspace_layout == 'clarity' %}
 <html lang="zh-CN" {% include "_theme_attributes.html" %}>
 <head>
-<link rel="icon" href="{{ url_for('static', filename='pwa/icon-192.png') }}">
+<link rel="icon" href="{{ asset_url('pwa/icon-192.png') }}">
 <meta charset="UTF-8">
 {% include "_security_head.html" %}
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>巡天御风管理系统 · 发票管理</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='invoices.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='ui.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='clarity/workspace.css' if clarity else 'workspace.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='apple.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='clarity/controls.css' if clarity else 'classic.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='themes.css') }}">
+<link rel="stylesheet" href="{{ asset_url('invoices.css') }}">
+<link rel="stylesheet" href="{{ asset_url('ui.css') }}">
+<link rel="stylesheet" href="{{ asset_url('clarity/workspace.css' if clarity else 'workspace.css') }}">
+<link rel="stylesheet" href="{{ asset_url('apple.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('clarity/controls.css' if clarity else 'classic.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('themes.css') }}">
 <meta name="theme-color" content="{{ '#0b0b0c' if me.ui_theme == 'dark' else '#f5f5f7' }}">
-  {% if clarity %}<link rel="stylesheet" href="{{ url_for('static', filename='clarity/finance.css') }}">{% endif %}
+  {% if clarity %}<link rel="stylesheet" href="{{ asset_url('clarity/finance.css') }}">{% endif %}
 </head>
 <body class="ux-invoices ws-app{% if not is_finance %} member{% endif %}">
-<script>window.IS_FINANCE={{ is_finance|tojson }};window.ME_NAME={{ me.name|tojson }};window.ME_ID={{ me.id|tojson }};</script>
+<script type="application/json" id="invoices-bootstrap">
+{{ {'IS_FINANCE': is_finance, 'ME_NAME': me.name, 'ME_ID': me.id} | tojson }}
+</script>
 
 {% include "_workspace_sidebar.html" %}
 <div class="workspace-main">
@@ -28,25 +30,25 @@
 {% if clarity %}
 <div><h1>{{ '发票中心' if is_finance else '我的发票' }}</h1></div>
 <div class="actions" role="group" aria-label="统计与导出">
-  <button type="button" onclick="StatsModal.show()"><svg class="ws-icon" aria-hidden="true"><use href="#ws-planning"/></svg>统计</button>
-  <button type="button" class="finance-only" onclick="exportCSV()"><svg class="ws-icon" aria-hidden="true"><use href="#ws-export"/></svg>导出发票 CSV</button>
-  <button type="button" class="finance-only" onclick="exportZip()"><svg class="ws-icon" aria-hidden="true"><use href="#ws-export"/></svg>导出压缩包</button>
+  <button type="button" data-action="show-invoice-stats"><svg class="ws-icon" aria-hidden="true"><use href="#ws-planning"/></svg>统计</button>
+  <button type="button" class="finance-only" data-action="export-invoice-csv"><svg class="ws-icon" aria-hidden="true"><use href="#ws-export"/></svg>导出发票 CSV</button>
+  <button type="button" class="finance-only" data-action="export-invoice-zip"><svg class="ws-icon" aria-hidden="true"><use href="#ws-export"/></svg>导出压缩包</button>
 {% else %}
 <div><p class="ux-eyebrow">FINANCE / INVOICES</p><h1>{{ '发票中心' if is_finance else '我的发票' }}</h1><p class="ux-head-sub">上传、查重、整理与追踪每张发票的报销进度。</p></div>
 <div class="actions">
 {% if is_finance %}
-<button type="button" id="showMyInvoices" onclick="changeInvoiceView(true)">我的发票</button>
-<button type="button" id="showAllInvoices" onclick="changeInvoiceView(false)">全部发票</button>
+<button type="button" id="showMyInvoices" data-action="change-invoice-view" data-view="mine">我的发票</button>
+<button type="button" id="showAllInvoices" data-action="change-invoice-view" data-view="all">全部发票</button>
 {% endif %}
-<button class="btn-primary" onclick="StatsModal.show()">统计</button>
-<button class="finance-only" onclick="exportCSV()">导出发票 CSV</button>
-<button class="finance-only" onclick="exportZip()">导出压缩包</button>
-<button class="finance-only" onclick="scanDuplicates()">查重</button>
+<button class="btn-primary" data-action="show-invoice-stats">统计</button>
+<button class="finance-only" data-action="export-invoice-csv">导出发票 CSV</button>
+<button class="finance-only" data-action="export-invoice-zip">导出压缩包</button>
+<button class="finance-only" data-action="scan-invoice-duplicates">查重</button>
 {% if can_correct_invoices %}
 <button type="button" class="finance-only" id="invoiceTrashOpen" aria-haspopup="dialog">回收站</button>
 {% endif %}
-<button class="finance-only btn-warn" onclick="organizeFiles()" id="organizeBtn">整理文件</button>
-<button class="finance-only btn-accent" onclick="refreshPDF()" id="refreshBtn">刷新PDF金额</button>
+<button class="finance-only btn-warn" data-action="organize-invoice-files" id="organizeBtn">整理文件</button>
+<button class="finance-only btn-accent" data-action="refresh-invoice-pdf" id="refreshBtn">刷新PDF金额</button>
 {% endif %}
 </div>
 </div>
@@ -57,8 +59,8 @@
 <div class="invoice-scope">
   {% if is_finance %}
   <div class="invoice-views" role="group" aria-label="发票范围">
-    <button type="button" id="showMyInvoices" onclick="changeInvoiceView(true)">我的发票</button>
-    <button type="button" id="showAllInvoices" onclick="changeInvoiceView(false)">全部发票</button>
+    <button type="button" id="showMyInvoices" data-action="change-invoice-view" data-view="mine">我的发票</button>
+    <button type="button" id="showAllInvoices" data-action="change-invoice-view" data-view="all">全部发票</button>
   </div>
   {% endif %}
   <p id="invoice-snapshot-status" role="status" aria-live="polite" hidden></p>
@@ -99,12 +101,12 @@
   <button type="button" data-invoice-transfer="existing">补到已有申请</button>
 </div>
 
-<div class="dropzone" id="dropZone" role="button" tabindex="0" aria-label="选择 PDF 发票文件" onclick="document.getElementById('fileInput').click()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();document.getElementById('fileInput').click()}">
+<div class="dropzone" id="dropZone" role="button" tabindex="0" aria-label="选择 PDF 发票文件" data-action="choose-invoice-files">
 <div class="dz-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg></div>
 <div class="dz-text">拖入一个或多个PDF发票到此处，或<strong>点击选择文件</strong><br>
 <span class="dz-help">支持批量上传，提取金额、日期及发票号 · 入库前可检查重复文件</span></div>
 </div>
-<input type="file" id="fileInput" accept=".pdf" multiple style="display:none" onchange="handleFiles(this.files)">
+<input type="file" id="fileInput" accept=".pdf" multiple style="display:none" data-action="upload-invoice-files">
 {% if clarity %}
 </div>
 {% endif %}
@@ -115,16 +117,17 @@
   <h2 id="invoiceJobsTitle">后台任务</h2>
 {% if clarity %}
 <div class="invoice-maintenance" role="group" aria-label="发票维护">
-  <button type="button" class="finance-only" onclick="scanDuplicates()">查重</button>
+  <button type="button" class="finance-only" data-action="scan-invoice-duplicates">查重</button>
   {% if can_correct_invoices %}
   <button type="button" class="finance-only" id="invoiceTrashOpen" aria-haspopup="dialog">回收站</button>
   {% endif %}
-  <button type="button" class="finance-only" onclick="organizeFiles()" id="organizeBtn">整理文件</button>
-  <button type="button" class="finance-only" onclick="refreshPDF()" id="refreshBtn">刷新PDF金额</button>
+  <button type="button" class="finance-only" data-action="organize-invoice-files" id="organizeBtn">整理文件</button>
+  <button type="button" class="finance-only" id="invoiceAuditOpen" aria-haspopup="dialog">发票健康检查</button>
+  <button type="button" class="finance-only" data-action="refresh-invoice-pdf" id="refreshBtn">刷新PDF金额</button>
 </div>
 {% endif %}
   <button type="button" id="invoiceJobsToggle" aria-expanded="false" aria-controls="invoiceJobsList" hidden>展开更多</button>
-  <button type="button" onclick="InvoiceJobs.load()">刷新任务</button>
+  <button type="button" data-action="reload-invoice-jobs">刷新任务</button>
 </div>
 <p>关闭页面后任务仍会执行。排队和执行中的任务优先显示。</p>
 <div id="invoiceJobsList" aria-live="polite">正在加载任务…</div>
@@ -151,52 +154,55 @@
 <input id="batchOwnerSearch" type="search" aria-label="搜索批量提交人" placeholder="姓名、用户名或成员 ID" autocomplete="off">
 <select id="batchSubmitter" aria-label="批量设置提交人"><option value="">-- 批量设提交人 --</option></select>
 <small id="batchOwnerHint" role="status" hidden></small>
-<button onclick="doBatchUpdate()">执行</button>
-<button class="cancel" onclick="clearSelection()">取消选择</button>
+<button data-action="update-invoice-batch">执行</button>
+<button class="cancel" data-action="clear-invoice-selection">取消选择</button>
 </div>
 
 <div class="toolbar">
-<select id="filterStatus" aria-label="筛选状态" onchange="applyFilters()"><option value="">全部状态</option><option value="未报销">未报销</option><option value="正在报销">正在报销</option><option value="已报销">已报销</option></select>
-<select id="filterMonth" aria-label="筛选月份" onchange="applyFilters()"><option value="">全部月份</option></select>
-<select id="filterCategory" aria-label="筛选分类" onchange="applyFilters()"><option value="">全部分类</option></select>
-<select id="filterSubmitter" class="finance-only" aria-label="筛选提交人" onchange="applyFilters()"><option value="">全部提交人</option></select>
-<label class="finance-only"><input type="checkbox" id="filterOwnership" onchange="applyFilters()"> 归属待确认</label>
+<select id="filterStatus" aria-label="筛选状态" data-filter="status"><option value="">全部状态</option><option value="未报销">未报销</option><option value="正在报销">正在报销</option><option value="已报销">已报销</option></select>
+<select id="filterMonth" aria-label="筛选月份" data-filter="month"><option value="">全部月份</option></select>
+<select id="filterCategory" aria-label="筛选分类" data-filter="category"><option value="">全部分类</option></select>
+<select id="filterSubmitter" class="finance-only" aria-label="筛选提交人" data-filter="submitter"><option value="">全部提交人</option></select>
+<label class="finance-only"><input type="checkbox" id="filterOwnership" data-filter="ownership"> 归属待确认</label>
 <div class="sep"></div>
-<input type="date" id="filterDateFrom" aria-label="开始日期" onchange="applyFilters()" title="开始日期" style="width:125px">
+<input type="date" id="filterDateFrom" aria-label="开始日期" data-filter="date-from" title="开始日期" style="width:125px">
 <span style="color:#888;font-size:11px">至</span>
-<input type="date" id="filterDateTo" aria-label="结束日期" onchange="applyFilters()" title="结束日期" style="width:125px">
+<input type="date" id="filterDateTo" aria-label="结束日期" data-filter="date-to" title="结束日期" style="width:125px">
 <div class="sep"></div>
 <div class="sort-controls">
 <label for="invoiceSortBy" class="sort-label">排序</label>
-<select id="invoiceSortBy" aria-label="发票排序字段" onchange="selectInvoiceSort(this.value)">
+<select id="invoiceSortBy" aria-label="发票排序字段" data-action="select-invoice-sort">
 <option value="date">开票日期</option><option value="month">归档月份</option>
 <option value="amount">金额</option><option value="status">报销状态</option>
 <option value="vendor">供应商</option><option value="submitter">提交人</option>
 <option value="category">类别</option><option value="invoice_number">发票号</option>
 <option value="filename">文件名</option>
 </select>
-<button class="sort-direction" type="button" id="invoiceSortDirection" aria-label="切换发票排序方向" onclick="toggleInvoiceSortOrder()">降序 ↓</button>
+<button class="sort-direction" type="button" id="invoiceSortDirection" aria-label="切换发票排序方向" data-action="toggle-invoice-sort-order">降序 ↓</button>
 </div>
 <div class="sep"></div>
-<input type="search" class="search" aria-label="搜索发票" id="searchInput" placeholder="搜索 供应商/金额/备注/提交人/发票号..." oninput="debounceSearch()">
+<input type="search" class="search" aria-label="搜索发票" id="searchInput" placeholder="搜索 供应商/金额/备注/提交人/发票号..." data-action="search-invoices">
 {% if not clarity %}
-<button class="text-btn finance-only" onclick="scanDuplicates()">查重</button>
-<button class="text-btn finance-only" onclick="organizeFiles()">整理文件</button>
+<button class="text-btn finance-only" data-action="scan-invoice-duplicates">查重</button>
+<button class="text-btn finance-only" data-action="organize-invoice-files">整理文件</button>
+{% if is_finance %}
+<button type="button" class="text-btn finance-only" id="invoiceAuditOpen" aria-haspopup="dialog">发票健康检查</button>
+{% endif %}
 {% endif %}
 </div>
 
 <div class="table-wrap">
 <table>
 <thead><tr>
-<th class="col-check" style="width:32px"><input type="checkbox" id="selectAll" aria-label="全选发票" onclick="toggleSelectAll()" title="全选本页"></th>
-<th class="sortable-header" data-sort="month" aria-sort="none"><button type="button" class="sort-head" onclick="setInvoiceSort('month')">月份<span class="sort-indicator" aria-hidden="true"></span></button></th>
-<th class="sortable-header" data-sort="date" aria-sort="descending"><button type="button" class="sort-head" onclick="setInvoiceSort('date')">日期<span class="sort-indicator" aria-hidden="true"> ↓</span></button></th>
-<th class="sortable-header" data-sort="status" aria-sort="none"><button type="button" class="sort-head" onclick="setInvoiceSort('status')">状态<span class="sort-indicator" aria-hidden="true"></span></button></th>
-<th class="sortable-header" data-sort="submitter" aria-sort="none"><button type="button" class="sort-head" onclick="setInvoiceSort('submitter')">提交人<span class="sort-indicator" aria-hidden="true"></span></button></th>
-<th class="sortable-header" data-sort="category" aria-sort="none"><button type="button" class="sort-head" onclick="setInvoiceSort('category')">类别<span class="sort-indicator" aria-hidden="true"></span></button></th>
-<th class="sortable-header" data-sort="vendor" aria-sort="none"><button type="button" class="sort-head" onclick="setInvoiceSort('vendor')">供应商<span class="sort-indicator" aria-hidden="true"></span></button></th>
-<th class="sortable-header amount-header" data-sort="amount" aria-sort="none"><button type="button" class="sort-head" onclick="setInvoiceSort('amount')">金额<span class="sort-indicator" aria-hidden="true"></span></button></th>
-<th class="sortable-header" data-sort="invoice_number" aria-sort="none"><button type="button" class="sort-head" onclick="setInvoiceSort('invoice_number')">发票号<span class="sort-indicator" aria-hidden="true"></span></button></th>
+<th class="col-check" style="width:32px"><input type="checkbox" id="selectAll" aria-label="全选发票" data-action="select-all-invoices" title="全选本页"></th>
+<th class="sortable-header" data-sort="month" aria-sort="none"><button type="button" class="sort-head" data-action="set-invoice-sort">月份<span class="sort-indicator" aria-hidden="true"></span></button></th>
+<th class="sortable-header" data-sort="date" aria-sort="descending"><button type="button" class="sort-head" data-action="set-invoice-sort">日期<span class="sort-indicator" aria-hidden="true"> ↓</span></button></th>
+<th class="sortable-header" data-sort="status" aria-sort="none"><button type="button" class="sort-head" data-action="set-invoice-sort">状态<span class="sort-indicator" aria-hidden="true"></span></button></th>
+<th class="sortable-header" data-sort="submitter" aria-sort="none"><button type="button" class="sort-head" data-action="set-invoice-sort">提交人<span class="sort-indicator" aria-hidden="true"></span></button></th>
+<th class="sortable-header" data-sort="category" aria-sort="none"><button type="button" class="sort-head" data-action="set-invoice-sort">类别<span class="sort-indicator" aria-hidden="true"></span></button></th>
+<th class="sortable-header" data-sort="vendor" aria-sort="none"><button type="button" class="sort-head" data-action="set-invoice-sort">供应商<span class="sort-indicator" aria-hidden="true"></span></button></th>
+<th class="sortable-header amount-header" data-sort="amount" aria-sort="none"><button type="button" class="sort-head" data-action="set-invoice-sort">金额<span class="sort-indicator" aria-hidden="true"></span></button></th>
+<th class="sortable-header" data-sort="invoice_number" aria-sort="none"><button type="button" class="sort-head" data-action="set-invoice-sort">发票号<span class="sort-indicator" aria-hidden="true"></span></button></th>
 <th>操作</th>
 </tr></thead>
 <tbody id="invoiceTableBody"></tbody>
@@ -210,7 +216,7 @@
 </div>
 <!-- 统计弹窗 (略) -->
 <dialog class="modal" id="statsModal" aria-modal="true" aria-labelledby="statsModalTitle"><div class="modal-content wide">
-<div class="modal-header"><h2 id="statsModalTitle">发票统计</h2><button class="modal-close" type="button" aria-label="关闭" onclick="StatsModal.close()">&times;</button></div>
+<div class="modal-header"><h2 id="statsModalTitle">发票统计</h2><button class="modal-close" type="button" aria-label="关闭" data-action="close-invoice-modal" data-modal="statsModal">&times;</button></div>
 <div class="stats-grid" id="modalStatsGrid"></div>
 <div class="chart-row three"><div class="chart-box"><h3>状态分布</h3><div id="statusChart"></div></div><div class="chart-box"><h3>按月份</h3><div id="monthChart"></div></div><div class="chart-box"><h3>按类别</h3><div id="categoryChart"></div></div></div>
 <div class="chart-row finance-only"><div class="chart-box"><h3>按提交人</h3><div id="submitterChart"></div></div></div>
@@ -218,7 +224,7 @@
 
 <!-- 详情弹窗 -->
 <dialog class="modal" id="detailModal" aria-modal="true" aria-labelledby="detailModalTitle"><div class="modal-content">
-<div class="modal-header"><h2 id="detailModalTitle">发票详情</h2><button class="modal-close" type="button" aria-label="关闭" onclick="DetailModal.close()">&times;</button></div>
+<div class="modal-header"><h2 id="detailModalTitle">发票详情</h2><button class="modal-close" type="button" aria-label="关闭" data-action="close-invoice-modal" data-modal="detailModal">&times;</button></div>
 <div class="detail-grid">
 <div class="field"><label for="detMonth">月份</label><input id="detMonth" placeholder="YYYY.M" inputmode="decimal" {{ 'readonly' if not is_finance else '' }}></div>
 <div class="field"><label for="detDate">开票日期</label><input type="date" id="detDate" {{ 'readonly' if not is_finance else '' }}></div>
@@ -248,15 +254,15 @@
 <p id="detError" class="invoice-alert" role="alert" hidden></p>
 <div class="detail-actions">
 {% if can_correct_invoices %}<button type="button" id="detTrash" class="invoice-remove finance-only" aria-haspopup="dialog">删除发票</button>{% endif %}
-<button id="detClearMeta" class="btn-danger finance-only" onclick="DetailModal.clearMeta()">清除元数据</button>
-<button class="btn-cancel" onclick="DetailModal.close()">取消</button>
-<button class="btn-save finance-only" onclick="DetailModal.save()">保存</button>
+<button id="detClearMeta" class="btn-danger finance-only" data-action="clear-invoice-metadata">清除元数据</button>
+<button class="btn-cancel" data-action="close-invoice-modal" data-modal="detailModal">取消</button>
+<button class="btn-save finance-only" data-action="save-invoice-detail">保存</button>
 </div>
 </div></dialog>
 
 <!-- 批量上传确认弹窗 -->
 <dialog class="modal" id="batchUploadModal" aria-modal="true" aria-labelledby="batchUploadModalTitle"><div class="modal-content xwide">
-<div class="modal-header"><h2 id="batchUploadModalTitle">批量确认发票入库 (<span id="buTotal">0</span> 张)</h2><button class="modal-close" type="button" aria-label="关闭" onclick="BUModal.close()">&times;</button></div>
+<div class="modal-header"><h2 id="batchUploadModalTitle">批量确认发票入库 (<span id="buTotal">0</span> 张)</h2><button class="modal-close" type="button" aria-label="关闭" data-action="close-invoice-modal" data-modal="batchUploadModal">&times;</button></div>
 <div class="finance-only" style="display:flex;gap:12px;align-items:center;margin-bottom:14px">
 <label style="font-size:12px;color:#888;white-space:nowrap">统一提交人:</label>
 <select id="buSubmitter" aria-label="统一提交人" style="flex:1;padding:7px 10px"><option value="">选择统一提交人</option></select>
@@ -267,22 +273,22 @@
 <table class="upload-list" id="buTable"><thead><tr><th style="width:30px">#</th><th>文件名</th><th>金额</th><th>日期</th><th>月份</th><th>供应商</th><th>发票号</th><th>类别</th><th>提交人</th><th>重复</th></tr></thead><tbody id="buTbody"></tbody></table>
 </div>
 <div class="detail-actions" style="position:sticky;bottom:0;background:#fff;padding-top:10px">
-<button class="btn-cancel" onclick="BUModal.close()">取消</button>
-<button class="btn-save" onclick="BUModal.confirm()">全部确认入库</button>
+<button class="btn-cancel" data-action="close-invoice-modal" data-modal="batchUploadModal">取消</button>
+<button class="btn-save" data-action="confirm-invoice-upload">全部确认入库</button>
 </div>
 </div></dialog>
 
 <!-- 删除重复确认弹窗 -->
 <dialog class="modal" id="delDupModal" aria-modal="true" aria-labelledby="delDupModalTitle"><div class="modal-content">
-<div class="modal-header"><h2 id="delDupModalTitle">删除重复发票</h2><button class="modal-close" type="button" aria-label="关闭" onclick="DelDupModal.close()">&times;</button></div>
+<div class="modal-header"><h2 id="delDupModalTitle">删除重复发票</h2><button class="modal-close" type="button" aria-label="关闭" data-action="close-invoice-modal" data-modal="delDupModal">&times;</button></div>
 <div class="dup-warning">
 <div class="dup-title" style="font-size:14px">发现 <span id="delDupCount"></span></div>
 <div style="color:#888;margin-top:6px;font-size:12px">每组保留修改时间最早的文件和已用于个人报销的文件。清单变化后需重新查重。<br>删除<b>不可恢复</b>，请逐项核对。</div>
 </div>
 <div style="max-height:200px;overflow-y:auto;margin-bottom:14px;font-size:11px;color:#666" id="delDupList"></div>
 <div class="detail-actions">
-<button class="btn-cancel" onclick="DelDupModal.close()">保留重复文件</button>
-<button id="delDupConfirm" class="btn-danger" onclick="DelDupModal.confirm()" style="background:#d93025;color:#fff;border:none;padding:8px 18px;border-radius:5px;cursor:pointer">确认删除重复文件</button>
+<button class="btn-cancel" data-action="close-invoice-modal" data-modal="delDupModal">保留重复文件</button>
+<button id="delDupConfirm" class="btn-danger" data-action="confirm-delete-invoice-duplicates" style="background:#d93025;color:#fff;border:none;padding:8px 18px;border-radius:5px;cursor:pointer">确认删除重复文件</button>
 </div>
 </div></dialog>
 
@@ -354,6 +360,13 @@
 {% endif %}
 <div class="toast" id="toast"></div>
 {% if is_finance %}
+<dialog class="modal" id="invoiceAuditDialog" aria-modal="true" aria-labelledby="invoiceAuditTitle"><div class="modal-content wide">
+<div class="modal-header"><h2 id="invoiceAuditTitle">发票健康检查</h2><button class="modal-close" type="button" id="invoiceAuditClose" aria-label="关闭">&times;</button></div>
+<div id="invoiceAuditSummary"></div>
+<button type="button" id="invoiceAuditExport">导出检查结果 CSV</button>
+<p id="invoiceAuditExportError" role="alert"></p>
+<div class="table-wrap" id="invoiceAuditFindings"></div>
+</div></dialog>
 <dialog class="modal" id="invoiceJobModal" aria-modal="true" aria-labelledby="invoiceJobModalTitle"><div class="modal-content">
 <div class="modal-header"><h2 id="invoiceJobModalTitle">任务结果</h2><button class="modal-close" type="button" data-close-invoice-job aria-label="关闭">&times;</button></div>
 <p id="invoiceJobResultMessage"></p>
@@ -369,11 +382,11 @@
 <div style="font-size:11px;color:#999;margin-top:8px" id="progressPercent">0%</div>
 </div>
 
-<script src="{{ url_for('static', filename='workspace.js') }}"></script>
-<script src="{{ url_for('static', filename='money.js') }}"></script>
-<script src="{{ url_for('static', filename='invoice-polling.js') }}"></script>
-<script src="{{ url_for('static', filename='invoice-corrections.js') }}"></script>
-<script src="{{ url_for('static', filename='invoices.js') }}"></script>
-{% if can_correct_invoices %}<script src="{{ url_for('static', filename='invoice-packages.js') }}"></script>{% endif %}
+<script src="{{ asset_url('workspace.js') }}"></script>
+<script src="{{ asset_url('money.js') }}"></script>
+<script src="{{ asset_url('invoice-polling.js') }}"></script>
+<script src="{{ asset_url('invoice-corrections.js') }}"></script>
+<script src="{{ asset_url('invoices.js') }}"></script>
+{% if can_correct_invoices %}<script src="{{ asset_url('invoice-packages.js') }}"></script>{% endif %}
 </body>
 </html>

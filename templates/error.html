@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   {% include "_pwa_head.html" %}
   <title>{{ status_code }} · {{ title }} · 巡天御风</title>
-  <link rel="icon" href="{{ url_for('static', filename='pwa/icon-192.png') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='ui.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='apple.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='themes.css') }}">
+  <link rel="icon" href="{{ asset_url('pwa/icon-192.png') }}">
+  <link rel="stylesheet" href="{{ asset_url('ui.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('apple.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('themes.css') }}">
 </head>
 <body>
   <main class="error-page">

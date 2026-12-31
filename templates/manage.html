@@ -5,13 +5,24 @@
 <div class="ux-page-head">
   {% if clarity %}
   <div><h1>任务管理</h1><p>在任务中心创建新任务</p></div>
-  <div class="ux-page-actions"><a class="btn" href="{{ url_for('tasks') }}"><svg class="ws-icon" aria-hidden="true"><use href="#ws-tasks"/></svg>任务中心</a><a class="btn" href="{{ url_for('members') }}"><svg class="ws-icon" aria-hidden="true"><use href="#ws-users"/></svg>成员管理</a><a class="btn" data-download-name="tasks.csv" href="{{ url_for('export_csv') }}"><svg class="ws-icon" aria-hidden="true"><use href="#ws-export"/></svg>导出任务 CSV</a></div>
   {% else %}
   <div><p class="ux-eyebrow">TEAM / MANAGEMENT</p><h1>任务管理</h1><p>管理造车组别、排期和现有任务；新任务在任务中心创建。</p></div>
-  <div class="ux-page-actions"><a class="btn" href="{{ url_for('tasks') }}">任务中心</a><a class="btn" href="{{ url_for('members') }}">成员管理</a><a class="btn" data-download-name="tasks.csv" href="{{ url_for('export_csv') }}">导出任务 CSV</a></div>
   {% endif %}
+  <div class="ux-page-actions">
+    <a class="btn" href="{{ url_for('tasks') }}">{% if clarity %}<svg class="ws-icon" aria-hidden="true"><use href="#ws-tasks"/></svg>{% endif %}任务中心</a>
+    <a class="btn" href="{{ url_for('members') }}">{% if clarity %}<svg class="ws-icon" aria-hidden="true"><use href="#ws-users"/></svg>{% endif %}成员管理</a>
+    <a class="btn" data-download-name="tasks.csv" href="{{ url_for('export_csv') }}">{% if clarity %}<svg class="ws-icon" aria-hidden="true"><use href="#ws-export"/></svg>{% endif %}导出任务 CSV</a>
+    <button class="btn" id="system-health-open" type="button" aria-haspopup="dialog" aria-controls="system-health-dialog">系统健康检查</button>
+  </div>
 </div>
 
+<dialog id="system-health-dialog" aria-labelledby="system-health-title"
+        data-task-url="{{ url_for('task_health') }}" data-member-url="{{ url_for('member_audit') }}">
+  <h2 id="system-health-title">系统健康检查</h2>
+  <p id="system-health-summary" role="status"></p>
+  <ol id="system-health-findings" hidden></ol>
+  <form method="dialog"><button class="btn" type="submit" autofocus>关闭</button></form>
+</dialog>
 
 {% if clarity %}
 <section class="panel management-list" id="management-tasks" tabindex="-1">
@@ -56,15 +67,15 @@
 
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', filename='app.js') }}"></script>
-<script src="{{ url_for('static', filename='ui-dialog.js') }}"></script>
-<script src="{{ url_for('static', filename='task-tree.js') }}"></script>
-<script src="{{ url_for('static', filename='task-board.js') }}"></script>
-<script src="{{ url_for('static', filename='task-history.js') }}"></script>
-<script src="{{ url_for('static', filename='task-progress.js') }}"></script>
-<script src="{{ url_for('static', filename='task-date-defaults.js') }}"></script>
-<script src="{{ url_for('static', filename='task-modal.js') }}"></script>
-<script src="{{ url_for('static', filename='manage.js') }}"></script>
-<script src="{{ url_for('static', filename='manage-tasks.js') }}"></script>
-<script src="{{ url_for('static', filename='task-schedule.js') }}"></script>
+<script src="{{ asset_url('app.js') }}"></script>
+<script src="{{ asset_url('ui-dialog.js') }}"></script>
+<script src="{{ asset_url('task-tree.js') }}"></script>
+<script src="{{ asset_url('task-board.js') }}"></script>
+<script src="{{ asset_url('task-history.js') }}"></script>
+<script src="{{ asset_url('task-progress.js') }}"></script>
+<script src="{{ asset_url('task-date-defaults.js') }}"></script>
+<script src="{{ asset_url('task-modal.js') }}"></script>
+<script src="{{ asset_url('manage.js') }}"></script>
+<script src="{{ asset_url('manage-tasks.js') }}"></script>
+<script src="{{ asset_url('task-schedule.js') }}"></script>
 {% endblock %}

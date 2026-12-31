@@ -6,4 +6,4 @@
 <section class="panel"><h2>成员邮箱、提醒状态及个性化间隔</h2><div id="mail-members" class="daily-grid"></div></section>
 <section class="panel"><h2>发送记录</h2><div id="mail-jobs"></div><div class="daily-actions"><button class="btn" type="button" id="mail-prev">上一页</button><span id="mail-page"></span><button class="btn" type="button" id="mail-next">下一页</button></div></section></div>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static',filename='email.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ asset_url('email.js') }}"></script>{% endblock %}

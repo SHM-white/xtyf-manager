@@ -10,20 +10,24 @@ test('invoice row delegates raw paths safely and preview encodes exactly once', 
   const elements = {};
   const element = id => elements[id] ||= {value: '', style: {}, checked: false, innerHTML: '',
     listeners: {}, setAttribute() {}, addEventListener(type, callback) { this.listeners[type] = callback; }};
+  element('invoices-bootstrap').textContent = JSON.stringify({IS_FINANCE: true});
   const raw = `2026.10/未报销/商家'-alert(1)-'% +\"<test>.pdf`;
   const invoice = {id: raw, rel_path: raw, month: '2026.10', amount: '1.00',
     status: '未报销', source: '人工确认', submitter: 'member', submitter_id: 2,
     vendor: '<vendor>', invoice_number: '', date: '', category: 'other'};
   let requested, opened;
   const ctx = {BusinessUI: { escape: (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])) }, console, URLSearchParams, encodeURIComponent, setTimeout() {}, clearTimeout() {},
-    IS_FINANCE: true, Money: {compare: () => 1, format: value => value},
+    Money: {compare: () => 1, format: value => value},
     document: {getElementById: element}, fetch: async url => {
       requested = url; return {ok: true, json: async () => url.includes('open_file')
         ? {success: false} : {data: [invoice], total: 1, per_page: 50}};
     }};
   ctx.BusinessUI = {fetch: ctx.fetch, escape: (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))};
+  ctx.window = ctx;
   vm.createContext(ctx);
-  vm.runInContext(source.slice(0, source.indexOf('// ====== 拖入')), ctx);
+  const uploadSection = source.indexOf('async function handleFiles(');
+  assert.ok(uploadSection > 0);
+  vm.runInContext(source.slice(0, uploadSection), ctx);
   ctx.renderPagination = () => {}; ctx.updateBatchBar = () => {};
   await ctx.loadInvoices(1);
   const row = element('invoiceTableBody').innerHTML;

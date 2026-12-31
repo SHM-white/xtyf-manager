@@ -19,4 +19,4 @@
 <div id="alert-items" class="alert-items"></div>
 <nav class="alert-pages" aria-label="异常分页"><button id="alert-prev" class="btn" type="button" disabled>上一页</button><span id="alert-page"></span><button id="alert-next" class="btn" type="button" disabled>下一页</button></nav>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='task-alerts.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ asset_url('task-alerts.js') }}"></script>{% endblock %}

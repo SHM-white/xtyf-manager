@@ -161,4 +161,4 @@
 </aside>
 <div class="ws-sidebar-overlay" data-ws-close aria-hidden="true"></div>
 
-{% if not me.must_change_password %}<script src="{{ url_for('static', filename='collaboration-unread.js') }}" defer></script>{% endif %}
+{% if not me.must_change_password %}<script src="{{ asset_url('collaboration-unread.js') }}" defer></script>{% endif %}

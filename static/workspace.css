@@ -5,6 +5,9 @@ body.ws-app { margin:0 !important; min-width:0 !important; background:#f3f6fb !i
   position:fixed;top:0;bottom:0;left:0;width:242px;z-index:160;display:flex;flex-direction:column;
   background:#15263f;color:#d6e3f5;box-shadow:8px 0 25px rgba(13,29,53,.06);overflow-y:auto;
 }
+@media (width > 850px) {
+  .workspace-sidebar {position:sticky;top:0;bottom:auto;align-self:start;float:left;height:100vh}
+}
 .ws-brand {display:flex;gap:12px;align-items:center;color:#fff !important;padding:29px 22px 25px;text-decoration:none}
 .ws-brand:hover {color:#fff !important}
 .ws-brand-mark {width:39px;height:39px;display:grid;place-items:center;border-radius:12px;background:linear-gradient(130deg,#3974f4,#04b9c9);font-size:20px;font-weight:800;flex:none}

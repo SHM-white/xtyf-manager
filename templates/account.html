@@ -111,8 +111,8 @@
 
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', filename='member-introductions.js') }}"></script>
-<script src="{{ url_for('static', filename='account.js') }}"></script>
-<script src="{{ url_for('static', filename='account-avatar.js') }}"></script>
-<script src="{{ url_for('static', filename='email.js') }}"></script>
+<script src="{{ asset_url('member-introductions.js') }}"></script>
+<script src="{{ asset_url('account.js') }}"></script>
+<script src="{{ asset_url('account-avatar.js') }}"></script>
+<script src="{{ asset_url('email.js') }}"></script>
 {% endblock %}

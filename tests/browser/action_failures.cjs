@@ -101,7 +101,7 @@ async function api(page,url,data,method='POST') {
     const record=(await api(page,'/funds/api/records',{request_id:require('node:crypto').randomUUID(),record_type:'进',amount:'5.00',record_date:'2026-10-15'})).body;
     await page.goto(base+'/funds/');await page.locator(`#tbody button[onclick="edR(${record.id})"]`).click();
     await page.locator('#eAmt').fill('88.88');await reject(`**/funds/api/records/${record.id}`,500);
-    await page.locator('#editMd [onclick="saveE()"] ').click();await page.locator('#funds-feedback').filter({hasText:'模拟操作失败'}).waitFor();
+    await page.locator('#editMd [data-action="funds-save-edit"]').click();await page.locator('#funds-feedback').filter({hasText:'模拟操作失败'}).waitFor();
     assert.equal(await page.locator('#eAmt').inputValue(),'88.88');assert.ok(await page.locator('#editMd').isVisible());
     await page.locator('#editMd [data-bs-dismiss=modal]').first().click();
     // DELETE now carries ?version=..., unlike PUT. Mock the query-bearing URL
@@ -152,16 +152,16 @@ async function api(page,url,data,method='POST') {
     assert.ok(await page.locator('#detailModal[open]').isVisible());releaseDetail();await idle('#detailModal .btn-save');
     assert.equal(await page.locator('#detNotes').inputValue(),'等待失败时保留');await page.unroute('**/invoices/api/invoice/update');await page.locator('#detailModal .btn-cancel').click();
     await page.evaluate(()=>{App.stats=null;});await reject('**/invoices/api/stats',503);
-    await page.locator('[onclick="StatsModal.show()"]').click();await page.locator('#toast').filter({hasText:'模拟操作失败'}).waitFor();
+    await page.locator('[data-action="show-invoice-stats"]').click();await page.locator('#toast').filter({hasText:'模拟操作失败'}).waitFor();
     assert.equal(await page.locator('#statsModal[open]').count(),0);assert.equal(await page.evaluate(()=>App.stats),null);
     await page.unroute('**/invoices/api/stats');
     let jobs=0;await page.route('**/invoices/api/job/start',r=>{jobs++;return r.abort();});await reject('**/invoices/api/organize/preview');
     await page.locator('#organizeBtn').click();await page.locator('#toast').filter({hasText:'未启动整理'}).waitFor();assert.equal(jobs,0);await idle('#organizeBtn');
     await page.unroute('**/invoices/api/organize/preview');await page.unroute('**/invoices/api/job/start');
     checks.push('invoice upload/owner-loading/partial-confirm/edit/clear/status failures retain data; pending dialog and statistics errors stay recoverable; failed organize preview never starts a job');
-    await reject('**/invoices/api/export/download',403);await page.locator('[onclick="exportCSV()"]').click();await page.locator('#business-feedback').filter({hasText:'模拟操作失败'}).waitFor();
+    await reject('**/invoices/api/export/download',403);await page.locator('[data-action="export-invoice-csv"]').click();await page.locator('#business-feedback').filter({hasText:'模拟操作失败'}).waitFor();
     assert.equal(page.url(),base+'/invoices/');await page.unroute('**/invoices/api/export/download');
-    const [download]=await Promise.all([page.waitForEvent('download'),page.locator('[onclick="exportCSV()"]').click()]);assert.equal(download.suggestedFilename(),'invoices.csv');
+    const [download]=await Promise.all([page.waitForEvent('download'),page.locator('[data-action="export-invoice-csv"]').click()]);assert.equal(download.suggestedFilename(),'invoices.csv');
     checks.push('failed download preserves page and subsequent successful download works');
 
     const permissionMember=(await api(page,'/api/member',{name:'权限失败样本',username:'permission-failure',password:'synthetic-password',role:'member'})).body;

@@ -40,14 +40,17 @@ from modules.task_validation import InvalidIdError, parse_id
 from modules.invoices import bp as invoices_bp, migrate_invoice_owners, start_invoice_worker
 from modules.invoice_jobs import migrate as migrate_invoice_jobs
 from modules.invoice_packages import migrate as migrate_invoice_packages
+from modules.asset_bom_audit import audit_bom, export_bom_findings_csv
 from modules.asset_supplier_jobs import start_supplier_refresh_worker
 from modules.discussions import discussions_bp
 from modules.collaboration_schema import migrate as migrate_collaboration
 from modules.task_api import bp as task_api_bp
+from modules.task_graph_audit import audit_task_graph, export_graph_findings_csv
 from modules.task_mutations import PRIORITIES as TASK_PRIORITIES, STATUSES as TASK_STATUSES
 from modules.task_attachments import bp as task_attachments_bp
 from modules.task_progress import bp as task_progress_bp
 from modules.task_catalogs import bp as task_catalogs_bp
+from modules.member_audit import audit_members, export_member_findings_csv
 from modules.member_profiles import bp as member_profiles_bp, role_change_conflict
 from modules.member_introductions import bp as introductions_bp, migrate as migrate_introductions
 from modules.member_avatars import bp as member_avatars_bp, migrate as migrate_avatars
@@ -260,6 +263,16 @@ app.context_processor(theme_context)
 init_asset_cache(app, _WEB_VENDOR_FILES)
 init_pwa(app)
 init_security(app)
+
+
+def asset_url(filename):
+    """Use the public asset cache's content version for local URLs."""
+    if filename.lower().startswith(("http://", "https://", "//")):
+        return filename
+    return url_for("static", filename=filename)
+
+
+app.jinja_env.globals["asset_url"] = asset_url
 
 
 @app.context_processor
@@ -633,6 +646,72 @@ def tasks():
     return render_template("board.html", me=current_user(), page="tasks", role_names=ROLE_NAMES, association_web=True,
                            statuses=STATUSES, priorities=PRIORITIES, task_type=task_type,
                            project_id=project_id if task_type == 'daily' else '')
+
+
+@app.route("/api/tasks/health", methods=["GET"])
+@manager_required
+def task_health():
+    result = audit_task_graph(get_db())
+    if request.args.get("format") == "csv":
+        content = export_graph_findings_csv(result["findings"])
+        return Response("\ufeff" + content, mimetype="text/csv",
+                        headers={"Content-Disposition": 'attachment; filename="task-health.csv"'})
+    return jsonify(result)
+
+
+@app.route("/api/members/audit", methods=["GET"])
+@manager_required
+def member_audit():
+    db = get_db()
+    members = [dict(row) for row in db.execute("SELECT * FROM members ORDER BY id")]
+    tasks = [dict(row) for row in db.execute("SELECT * FROM tasks ORDER BY id")]
+    result = audit_members(members, tasks)
+    if request.args.get("format") == "csv":
+        content = export_member_findings_csv(result["findings"])
+        return Response("\ufeff" + content, mimetype="text/csv",
+                        headers={"Content-Disposition": 'attachment; filename="member-audit.csv"'})
+    return jsonify(result)
+
+
+@app.route("/api/assets/audit", methods=["GET"])
+@manager_required
+def asset_audit():
+    try:
+        items = [dict(row) for row in get_db().execute("SELECT * FROM asset_bom_items")]
+    except sqlite3.OperationalError as exc:
+        if not str(exc).startswith("no such table:"):
+            raise
+        return jsonify(error="资产 BOM 数据库尚未初始化"), 503
+
+    result = audit_bom(items)
+    if request.args.get("format") == "csv":
+        content = export_bom_findings_csv(result["findings"])
+        return Response("\ufeff" + content, mimetype="text/csv",
+                        headers={"Content-Disposition": 'attachment; filename="asset-audit.csv"'})
+    return jsonify(result)
+
+
+# Read the invoice snapshot without running write/scan maintenance.
+@app.route("/api/invoices/audit", methods=["GET"], endpoint="invoices.invoice_audit")
+@login_required
+def invoice_audit():
+    from modules.invoice_audit import audit_invoice_catalog, export_invoice_findings_csv
+    from modules.invoices import _is_finance, _read_invoice_snapshot
+
+    user = current_user()
+    if not _is_finance(user):
+        return jsonify(error="无权限"), 403
+
+    records = _read_invoice_snapshot(user)
+    if records is None:
+        return jsonify(error="发票目录暂不可用"), 503
+    entries = [dict(record, filename=record.get("rel_path") or record["filename"]) for record in records]
+    result = audit_invoice_catalog(entries)
+    if request.args.get("format") == "csv":
+        content = export_invoice_findings_csv(result["findings"])
+        return Response("\ufeff" + content, mimetype="text/csv",
+                        headers={"Content-Disposition": 'attachment; filename="invoice-audit.csv"'})
+    return jsonify(result)
 
 
 @app.route("/account")

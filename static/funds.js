@@ -1,3 +1,5 @@
+const fundsBootstrapEl = document.getElementById('funds-bootstrap');
+window.XTYF_USER = JSON.parse(fundsBootstrapEl.textContent);
 
 function escText(value) {
   return BusinessUI.escape(value);
@@ -22,8 +24,10 @@ var personalCatalog = null;
 var CAN_SERVER_FILTER = window.XTYF_USER.reviewFilters === true;
 var recordFilters = {ft:'record_type',freview:'review_status',fkw:'keyword',famin:'amount_min',
   famax:'amount_max',fdf:'date_from',fdt:'date_to'};
+var fundsPage = 1, fundsPageSize = 50, fundsTotalPages = 1;
 var fundsCreate = null, fundsCreateBusy = false, fundsFormRequest = null;
 var recordsRequest = 0, recordsAbort = null, recordsInactive = false;
+var fundsPageInitialized = false;
 window.addEventListener('pagehide', function(){
   recordsInactive = true; recordsRequest++;
   if(recordsAbort)recordsAbort.abort();
@@ -32,7 +36,38 @@ window.addEventListener('pageshow', function(event){
   if(event.persisted && recordsInactive){recordsInactive=false;reload();}
 });
 
-document.addEventListener('DOMContentLoaded', function(){
+function initializeFundsPage() {
+  if (fundsPageInitialized) return;
+  fundsPageInitialized = true;
+
+  function bindClick(selector, handler) {
+    document.querySelectorAll(selector).forEach(element => {
+      element.addEventListener('click', () => handler(element));
+    });
+  }
+
+  bindClick('[data-action="funds-ledger-repair"]', repairFundsLedger);
+  bindClick('[data-action="funds-export"]', () => doExport());
+  bindClick('[data-action="funds-audit"]', runFundsAudit);
+  bindClick('#refreshPersonalInvoices', refreshPersonalInvoices);
+  bindClick('[data-action="funds-reset-filters"]', () => resetF());
+  bindClick('[data-action="funds-retry-list"]', () => reload());
+  bindClick('#funds-records [data-sort]', header => setSort(header.dataset.sort));
+  bindClick('#funds-pagination [data-page-delta]', button => goFundsPage(Number(button.dataset.pageDelta)));
+  bindClick('[data-action="funds-clear-form"]', () => clearF());
+  bindClick('#t-charts [data-chart]', button => loadChart(button.dataset.chart, button));
+  bindClick('[data-action="funds-save-edit"]', () => saveE());
+
+  document.getElementById('funds-page-size').addEventListener('change', event => {
+    changeFundsPageSize(event.currentTarget.value);
+  });
+  document.getElementById('addF').addEventListener('submit', event => {
+    event.preventDefault();
+    handleAdd(event);
+  });
+  document.getElementById('aT').addEventListener('change', () => toggleF());
+  document.getElementById('aSelfFunded')?.addEventListener('change', () => toggleF());
+
   edM = new bootstrap.Modal('#editMd');
   document.getElementById('aDt').value = new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
   document.getElementById('aApplicant').value = ME_NAME;
@@ -43,6 +78,26 @@ document.addEventListener('DOMContentLoaded', function(){
     event.preventDefault();
     applyFundsFilters();
   });
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.isComposing) return;
+    const searchInput = document.getElementById('fkw');
+    if (!searchInput) return;
+    const focused = document.activeElement;
+    if (event.key === 'Escape' && event.target === searchInput && focused === searchInput && searchInput.value) {
+      event.preventDefault();
+      searchInput.value = '';
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (document.querySelector('dialog[open], .modal.open, [role="dialog"][aria-modal="true"]:not([hidden], [hidden] *, #modal-mask.hidden *)')) return;
+    if (focused?.matches('input, textarea, select') || focused?.isContentEditable) return;
+    if (!searchInput.getClientRects().length || getComputedStyle(searchInput).visibility !== 'visible') return;
+    searchInput.focus();
+    if (document.activeElement !== searchInput) return;
+    event.preventDefault();
+    searchInput.select();
+  });
   reload(); loadStats();
   initializeFundsCreate();
   initializeApplicationInvoices();
@@ -52,7 +107,7 @@ document.addEventListener('DOMContentLoaded', function(){
       loadStats();
     }
   });
-});
+}
 
 function renderFundsCreate(message) {
   var entries = fundsCreate.pending();
@@ -165,6 +220,7 @@ function collectFundsFilters(){
   return params;
 }
 function applyFundsFilters(){
+  fundsPage = 1;
   var query = new URLSearchParams(location.search), review = document.getElementById('freview').value;
   if (review) query.set('review_status', review);
   else query.delete('review_status');
@@ -173,10 +229,29 @@ function applyFundsFilters(){
   return reload();
 }
 function resetF(){
+  fundsPage = 1;
   for (var id of Object.keys(recordFilters)) document.getElementById(id).value = '';
   return applyFundsFilters();
 }
-function setSort(f){ sort.order=(sort.by===f?(sort.order==='ASC'?'DESC':'ASC'):'DESC'); sort.by=f; reload(); }
+function setSort(f){
+  sort.order = sort.by === f && sort.order === 'DESC' ? 'ASC' : 'DESC';
+  sort.by = f;
+  fundsPage = 1;
+  return reload();
+}
+function goFundsPage(delta){
+  var next = Math.max(1, Math.min(fundsTotalPages, fundsPage + delta));
+  if (next === fundsPage) return;
+  fundsPage = next;
+  return reload();
+}
+function changeFundsPageSize(val){
+  var n = Number(val);
+  if (!Number.isInteger(n) || n < 1 || n > 200) return;
+  fundsPageSize = n;
+  fundsPage = 1;
+  return reload();
+}
 
 function fundsListState(state, message){
   document.getElementById('funds-list-loading').hidden = state !== 'loading';
@@ -184,6 +259,8 @@ function fundsListState(state, message){
   document.getElementById('funds-list-error-message').textContent = message || '';
   document.getElementById('funds-records').setAttribute('aria-busy', state === 'loading' ? 'true' : 'false');
   if(state !== 'ready'){
+    var pg = document.getElementById('funds-pagination');
+    if (pg) pg.hidden = true;
     document.getElementById('tbody').innerHTML = '';
     document.getElementById('rcnt').textContent = '';
     document.getElementById('empty').style.display = 'none';
@@ -199,6 +276,7 @@ function reload(){
   loadLedgerStatus();
   var p = collectFundsFilters(), review = p.get('review_status'), filtering = p.toString() !== '';
   if (!CAN_SERVER_FILTER) p.delete('review_status');
+  if (CAN_SERVER_FILTER) { p.set('page', String(fundsPage)); p.set('page_size', String(fundsPageSize)); }
   p.append('sort_by',sort.by); p.append('sort_order',sort.order);
   return BusinessUI.fetch(API+'?'+p,{signal:controller.signal}).then(function(r){return r.json()}).then(function(j){
     if(recordsInactive || own !== recordsRequest)return;
@@ -210,7 +288,28 @@ function reload(){
         ? row.review_status === '待审核' && (!CAN_REVIEW || !row.self_funded || PERSONAL_REVIEWER)
         : row.review_status !== '待审核');
     }
-    document.getElementById('rcnt').textContent = rows.length + ' 条记录';
+    var pg = document.getElementById('funds-pagination'), pagination = j.pagination;
+    var countText = `${rows.length} 条记录`;
+    if (pagination) {
+      fundsPage = pagination.page;
+      fundsPageSize = pagination.page_size;
+      fundsTotalPages = pagination.total_pages;
+      if (pg) pg.hidden = !(pagination.total > 0 || fundsTotalPages > 1);
+      var pageInfo = document.getElementById('funds-page-info');
+      var prevBtn = document.getElementById('funds-page-prev');
+      var nextBtn = document.getElementById('funds-page-next');
+      var sizeSel = document.getElementById('funds-page-size');
+      if (pageInfo) pageInfo.textContent = `第 ${fundsPage} / ${fundsTotalPages} 页`;
+      if (prevBtn) prevBtn.disabled = !pagination.has_prev;
+      if (nextBtn) nextBtn.disabled = !pagination.has_next;
+      if (sizeSel) sizeSel.value = String(fundsPageSize);
+      countText = pagination.total > rows.length
+        ? `第 ${fundsPage}/${fundsTotalPages} 页 · 本页 ${rows.length} 条 / 共 ${pagination.total} 条记录`
+        : `${pagination.total} 条记录`;
+    } else if (pg) {
+      pg.hidden = true;
+    }
+    document.getElementById('rcnt').textContent = countText;
     document.getElementById('empty').style.display = rows.length?'none':'block';
     document.getElementById('funds-empty-message').textContent = review === 'pending'
       ? '当前筛选下没有待审核记录。'
@@ -787,4 +886,63 @@ function initializeApplicationInvoices() {
     notice.textContent = '请选择本人申请旁的「补票或换票」。';
     notice.hidden = false;
   }
+}
+
+let fundsAuditTrigger;
+
+function restoreFundsAuditFocus(event) {
+  if (event.currentTarget.open) return;
+  const button = fundsAuditTrigger;
+  fundsAuditTrigger = undefined;
+  if (button?.isConnected && !button.disabled) button.focus();
+}
+
+async function runFundsAudit(button) {
+  const dialog = document.getElementById('funds-audit-dialog');
+  if (button.disabled || dialog.open || dialog.getAttribute('aria-busy') === 'true') return;
+  const status = document.getElementById('funds-audit-summary');
+  const list = document.getElementById('funds-audit-findings');
+  const download = document.getElementById('funds-audit-download');
+  status.textContent = '正在检查资金台账…';
+  list.replaceChildren();
+  list.hidden = download.hidden = true;
+  dialog.showModal();
+  fundsAuditTrigger = button;
+  dialog.addEventListener('close', restoreFundsAuditFocus);
+  button.disabled = true;
+  dialog.setAttribute('aria-busy', 'true');
+
+  const unavailable = '暂时无法完成一致性检查，请稍后重试。';
+  try {
+    const response = await BusinessUI.fetch('/funds/api/audit', {cache: 'no-store'});
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !Array.isArray(result?.findings)) {
+      status.textContent = result?.msg || unavailable;
+      return;
+    }
+
+    const {findings, summary} = result;
+    status.textContent = `共 ${findings.length} 项问题，${summary.error_count} 项错误，${summary.warning_count} 项警告。`;
+    findings.sort((a, b) => Number(b.severity === 'error') - Number(a.severity === 'error'));
+    for (const finding of findings.slice(0, 5)) {
+      const item = document.createElement('li');
+      const severity = finding.severity === 'error' ? '错误' : '警告';
+      const record = finding.record_id == null ? '' : ` · 记录 #${finding.record_id}`;
+      item.textContent = `${severity}${record}：${finding.message}`;
+      list.append(item);
+    }
+    list.hidden = findings.length === 0;
+    download.hidden = false;
+  } catch {
+    status.textContent = unavailable;
+  } finally {
+    dialog.removeAttribute('aria-busy');
+    button.disabled = false;
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initializeFundsPage, {once: true});
+} else {
+  initializeFundsPage();
 }

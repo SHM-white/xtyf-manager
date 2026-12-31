@@ -222,6 +222,26 @@ function bindMemberForms() {
       renderMemberTable();
     });
   });
+  document.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.isComposing) return;
+    const searchInput = document.getElementById("m-filter-q");
+    if (!searchInput) return;
+    const focused = document.activeElement;
+    if (event.key === "Escape" && event.target === searchInput && focused === searchInput && searchInput.value) {
+      event.preventDefault();
+      searchInput.value = "";
+      searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+      return;
+    }
+    if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (document.querySelector('dialog[open], .modal.open, [role="dialog"][aria-modal="true"]:not([hidden], [hidden] *, #modal-mask.hidden *)')) return;
+    if (focused?.matches("input, textarea, select") || focused?.isContentEditable) return;
+    if (!searchInput.getClientRects().length || getComputedStyle(searchInput).visibility !== "visible") return;
+    searchInput.focus();
+    if (document.activeElement !== searchInput) return;
+    event.preventDefault();
+    searchInput.select();
+  });
   document.getElementById("m-show-deleted")?.addEventListener("change", (event) => {
     memberFilters.showDeleted = event.target.checked;
     renderMemberTable();
@@ -425,6 +445,51 @@ function bindMemberTable() {
   });
 }
 
+function bindMemberAudit() {
+  const button = document.getElementById("member-audit-btn");
+  const dialog = document.getElementById("member-audit-dialog");
+  if (!button || !dialog) return;
+
+  const summary = document.getElementById("member-audit-summary");
+  const list = document.getElementById("member-audit-findings");
+  dialog.addEventListener("close", () => {
+    if (!dialog.open && !button.disabled && button.isConnected) button.focus();
+  });
+
+  button.addEventListener("click", async () => {
+    if (dialog.open || button.disabled) return;
+
+    summary.textContent = "正在检查成员名册…";
+    list.replaceChildren();
+
+    button.setAttribute("aria-busy", "true");
+    button.disabled = true;
+    try {
+      dialog.showModal();
+      const response = await fetch("/api/members/audit");
+      if (!response.ok) throw new Error();
+      const result = await response.json();
+      if (!result?.ok || !Array.isArray(result.findings)) throw new Error();
+
+      const findings = result.findings.slice(0, 8);
+      summary.textContent = findings.length
+        ? `发现 ${result.findings.length} 项，显示前 ${findings.length} 项。`
+        : "发现 0 项问题。";
+      for (const finding of findings) {
+        const item = document.createElement("li");
+        item.textContent = typeof finding === "string" ? finding : finding?.message || JSON.stringify(finding);
+        list.append(item);
+      }
+    } catch {
+      summary.textContent = "名册检查失败，请关闭后重试。";
+    } finally {
+      button.removeAttribute("aria-busy");
+      button.disabled = false;
+      if (!dialog.open && button.isConnected) button.focus();
+    }
+  });
+}
+
 addDataListener(() => {
   renderMemberChoices();
   renderMemberTable();
@@ -436,5 +501,6 @@ document.addEventListener("DOMContentLoaded", () => {
   bindMemberTable();
   bindGroupCatalog();
   bindVehicleCatalog();
+  bindMemberAudit();
   loadMembers();
 });

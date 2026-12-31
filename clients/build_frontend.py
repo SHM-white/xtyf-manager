@@ -43,6 +43,9 @@ class Compiler:
             return f"get({self.expr(node.node)},{self.expr(node.arg)})"
         if isinstance(node, (nodes.List, nodes.Tuple)):
             return "[" + ",".join(map(self.expr, node.items)) + "]"
+        if isinstance(node, nodes.Dict):
+            items = [f"[{self.expr(item.key)}]:{self.expr(item.value)}" for item in node.items]
+            return "{" + ",".join(items) + "}"
         if isinstance(node, nodes.CondExpr): return f"({self.expr(node.test)}?{self.expr(node.expr1)}:{self.expr(node.expr2)})"
         if isinstance(node, nodes.And): return f"({self.expr(node.left)}&&{self.expr(node.right)})"
         if isinstance(node, nodes.Or): return f"({self.expr(node.left)}||{self.expr(node.right)})"
@@ -63,6 +66,12 @@ class Compiler:
             if not isinstance(node.node, nodes.Name): raise ValueError("Only named helpers may be called")
             name = node.node.name
             if name == "csrf_token": return "''"  # Native transport owns CSRF.
+            if name == "asset_url":
+                # The packaged UI updates its local assets as a bundle.
+                if len(node.args) != 1 or node.kwargs or node.dyn_args or node.dyn_kwargs:
+                    raise ValueError("asset_url requires one filename")
+                filename = self.expr(node.args[0])
+                return f'urlFor("static",{{filename:{filename}}})'
             if name != "url_for": raise ValueError(f"Unsupported helper {name}")
             kwargs = "{" + ",".join(js(k.key)+":"+self.expr(k.value) for k in node.kwargs) + "}"
             return "urlFor(" + ",".join([*(self.expr(a) for a in node.args), kwargs]) + ")"
@@ -121,7 +130,7 @@ def adapt_template(name, text):
     if name == "guild.html":
         return ''  # The association workbench runs in the website.
     if name == "_security_head.html":
-        text = text.replace('<script src="{{ url_for(\'static\', filename=\'security.js\') }}"></script>', '')
+        text = text.replace('<script src="{{ asset_url(\'security.js\') }}"></script>', '')
     if name == "email_verify.html":
         text = text.replace('target="_blank" rel="noopener"', '').replace('在新标签页登录', '在应用内登录')
     text = re.sub(r"(<script\b[^>]*>)([\s\S]*?)(</script>)", lambda m:m[1]+adapt_script(m[2])+m[3], text)
@@ -152,7 +161,7 @@ def build(output=DIST):
                 start, end = content.index('  async function download('), content.index('  document.addEventListener("click"')
                 content = content[:start] + '  async function download(url,filename="download",report=notify){return action("download:"+url,[],()=>window.XTYF.download(url,filename),report);}\n' + content[end:]
             if path.name == "invoices.js":
-                content = content.replace("handleFiles(e.dataTransfer.files)", "window.XTYF.pickInvoiceFiles()")
+                content = content.replace("handleFiles(event.dataTransfer.files)", "window.XTYF.pickInvoiceFiles()")
             if path.name == "discussions.js":
                 content = content.replace("url.origin===window.XTYFLocation.origin&&", "window.XTYF.isLocal(url)&&")
                 start = "const native=document.createElement('a');native.href=link.href;native.download=link.download;document.body.append(native);native.click();native.remove();feedback.textContent='下载已开始，请查看浏览器下载列表。';"

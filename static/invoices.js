@@ -1,3 +1,8 @@
+const invoicesBootstrapEl = document.getElementById('invoices-bootstrap');
+const invoicesBootstrap = JSON.parse(invoicesBootstrapEl.textContent);
+window.IS_FINANCE = invoicesBootstrap.IS_FINANCE || false;
+window.ME_NAME = invoicesBootstrap.ME_NAME || '';
+window.ME_ID = invoicesBootstrap.ME_ID;
 
 var App={currentPage:1,totalPages:1,selected:{},stats:null,searchTimer:null,_dupCache:null,sortBy:'date',sortOrder:'desc'};
 const invoiceLocation = globalThis.XTYFLocation || globalThis.location;
@@ -38,11 +43,11 @@ function invoiceOpeningControls(selector) {
   invoiceDialogTrigger=invoiceClickedTrigger||document.activeElement;
   return document.querySelectorAll(selector);
 }
-function openInvoiceDialog(id) {
+function openInvoiceDialog(id, trigger) {
   const dialog=document.getElementById(id);
   if(dialog.open)return;
-  invoiceDialogFocus.set(dialog,invoiceDialogTrigger||document.activeElement);
-  invoiceDialogTrigger=null;
+  invoiceDialogFocus.set(dialog,trigger||invoiceDialogTrigger||document.activeElement);
+  if(!trigger)invoiceDialogTrigger=null;
   clearTimeout(App._toastTimer);document.getElementById('toast').classList.remove('show');
   BusinessUI.toast?.hide();
   dialog.showModal();
@@ -341,14 +346,6 @@ xhr.timeout=180000;
 xhr.send(formData);
 });}
 
-// ====== 拖入 ======
-var dropZone=document.getElementById('dropZone');
-dropZone.addEventListener('dragover',function(e){e.preventDefault();dropZone.classList.add('drag-over')});
-dropZone.addEventListener('dragleave',function(){dropZone.classList.remove('drag-over')});
-dropZone.addEventListener('drop',function(e){e.preventDefault();dropZone.classList.remove('drag-over');handleFiles(e.dataTransfer.files)});
-// Replace the template's legacy onchange handler instead of uploading twice.
-document.getElementById('fileInput').onchange=function(){handleFiles(this.files);this.value=''};
-
 async function handleFiles(files){
 if(!files||!files.length)return;
 var pdfs=[];for(var i=0;i<files.length;i++){if(files[i].name.toLowerCase().endsWith('.pdf'))pdfs.push(files[i])}
@@ -516,9 +513,14 @@ var InvoiceJobs={
     if(list.innerHTML!==html)list.innerHTML=html;
   },
   resetButtons:function(){
-    var organize=document.getElementById('organizeBtn'),refresh=document.getElementById('refreshBtn');
-    if(organize){organize.disabled=false;organize.textContent='整理文件'}
-    if(refresh){refresh.disabled=false;refresh.textContent='刷新PDF金额'}
+    document.querySelectorAll('#organizeBtn').forEach(button => {
+      button.disabled = false;
+      button.textContent = '整理文件';
+    });
+    document.querySelectorAll('[data-action="refresh-invoice-pdf"]').forEach(button => {
+      button.disabled = false;
+      button.textContent = '刷新PDF金额';
+    });
   },
   load:function(){
     if(!INVOICE_ALL_VIEW)return;
@@ -737,31 +739,43 @@ function exportCSV(){
 function exportZip(){showToast('正在打包全部发票，请稍候...','info');return BusinessUI.download('/invoices/api/export_zip','invoices.zip')}
 
 async function organizeFiles(){
-var btn=document.getElementById('organizeBtn');
+const buttons = document.querySelectorAll('#organizeBtn');
 try{
 var pv=await BusinessUI.fetch('/invoices/api/organize/preview'),pd=await pv.json();
 if(!pv.ok)throw new Error(pd.error||'整理预览失败');
 if(pd.count===0){showToast('没有需要整理的文件','info');return}
 if(!confirm('整理预览: 共 '+pd.count+' 个文件将被归档到对应的 月份/状态 文件夹并标准化命名, 是否继续?'))return;
 }catch(e){showToast('整理预览失败，未启动整理：'+e.message,'error');return}
-btn.disabled=true;btn.textContent='整理中...';
+buttons.forEach(button => {
+  button.disabled = true;
+  button.textContent = '整理中...';
+});
 return startJob('organize', function(){
-btn.disabled=false;btn.textContent='整理文件';
+buttons.forEach(button => {
+  button.disabled = false;
+  button.textContent = '整理文件';
+});
 App.stats=null;loadStats();loadInvoices(1);
 showToast('整理完成','success');
 });
 }
 
 async function refreshPDF(){
-var b1=document.getElementById('refreshBtn');b1.disabled=true;b1.textContent='识别中...';
+const buttons = document.querySelectorAll('[data-action="refresh-invoice-pdf"]');
+buttons.forEach(button => {
+  button.disabled = true;
+  button.textContent = '识别中...';
+});
 return startJob('refresh', function(){
-b1.disabled=false;b1.textContent='刷新PDF金额';
+buttons.forEach(button => {
+  button.disabled = false;
+  button.textContent = '刷新PDF金额';
+});
 App.stats=null;loadStats();loadInvoices(App.currentPage);
 showToast('PDF金额刷新完成','success');
 });
 }
 
-window.IS_FINANCE=window.IS_FINANCE||false;window.ME_NAME=window.ME_NAME||'';
 const invoiceError = text => {
   if(document.getElementById('detailModal').open){
     const notice=document.getElementById('detError');
@@ -784,16 +798,16 @@ DetailModal.open = BusinessUI.guard(DetailModal.open, 'invoice-detail-open', ()=
     try { await operation(); } finally { DetailModal._saving=false; }
   },'invoice-detail-write','#detailModal button',invoiceError);
 });
-StatsModal.show = BusinessUI.guard(StatsModal.show, 'invoice-stats', ()=>invoiceOpeningControls('[onclick="StatsModal.show()"]'), invoiceError);
+StatsModal.show = BusinessUI.guard(StatsModal.show, 'invoice-stats', ()=>invoiceOpeningControls('[data-action="show-invoice-stats"]'), invoiceError);
 const confirmUpload = BUModal.confirm;
 BUModal.confirm = BusinessUI.guard(async function(){
   BUModal._saving=true;
   try { await confirmUpload(); } finally { BUModal._saving=false; }
 }, 'invoice-confirm', '#batchUploadModal button', invoiceError);
 DelDupModal.confirm = BusinessUI.guard(DelDupModal.confirm, 'invoice-delete-dups', '#delDupModal button', invoiceError);
-organizeFiles = BusinessUI.guard(organizeFiles, 'invoice-organize', '[onclick="organizeFiles()"]', invoiceError);
-refreshPDF = BusinessUI.guard(refreshPDF, 'invoice-refresh-pdf', '#refreshBtn', invoiceError);
-scanDuplicates = BusinessUI.guard(scanDuplicates, 'invoice-scan-dups', '[onclick="scanDuplicates()"]', invoiceError);
+organizeFiles = BusinessUI.guard(organizeFiles, 'invoice-organize', '[data-action="organize-invoice-files"]', invoiceError);
+refreshPDF = BusinessUI.guard(refreshPDF, 'invoice-refresh-pdf', '[data-action="refresh-invoice-pdf"]', invoiceError);
+scanDuplicates = BusinessUI.guard(scanDuplicates, 'invoice-scan-dups', '[data-action="scan-invoice-duplicates"]', invoiceError);
 if (!INVOICE_ALL_VIEW) {
   document.body.classList.add('member');
   const options = invoiceStatuses.map(([status]) => '<option value="'+status+'">'+status+'</option>').join('');
@@ -801,11 +815,106 @@ if (!INVOICE_ALL_VIEW) {
   document.getElementById('detStatus').innerHTML = options;
   document.querySelectorAll('#detailModal input,#detailModal select,#detailModal textarea').forEach(el => { el.disabled=true; });
 }
-const activeInvoiceView = document.getElementById(INVOICE_ALL_VIEW ? 'showAllInvoices' : 'showMyInvoices');
-if (activeInvoiceView) {
-  activeInvoiceView.classList.add('btn-accent');
-  activeInvoiceView.setAttribute('aria-pressed', 'true');
-  document.getElementById(INVOICE_ALL_VIEW ? 'showMyInvoices' : 'showAllInvoices').setAttribute('aria-pressed', 'false');
+let invoiceActionsInitialized = false;
+function initInvoiceActions() {
+  if (invoiceActionsInitialized) return;
+  invoiceActionsInitialized = true;
+
+  const clickActions = {
+    'show-invoice-stats': () => StatsModal.show(),
+    'export-invoice-csv': () => exportCSV(),
+    'export-invoice-zip': () => exportZip(),
+    'scan-invoice-duplicates': () => scanDuplicates(),
+    'organize-invoice-files': () => organizeFiles(),
+    'refresh-invoice-pdf': () => refreshPDF(),
+    'reload-invoice-jobs': () => InvoiceJobs.load(),
+    'update-invoice-batch': () => doBatchUpdate(),
+    'clear-invoice-selection': () => clearSelection(),
+    'toggle-invoice-sort-order': () => toggleInvoiceSortOrder(),
+    'select-all-invoices': () => toggleSelectAll(),
+    'set-invoice-sort': event => setInvoiceSort(event.currentTarget.closest('th[data-sort]').dataset.sort),
+    'close-invoice-modal': event => {
+      const modal = event.currentTarget.dataset.modal;
+      if (Object.hasOwn(invoiceDialogClosers, modal)) invoiceDialogClosers[modal]();
+    },
+    'clear-invoice-metadata': () => DetailModal.clearMeta(),
+    'save-invoice-detail': () => DetailModal.save(),
+    'confirm-invoice-upload': () => BUModal.confirm(),
+    'confirm-delete-invoice-duplicates': () => DelDupModal.confirm()
+  };
+  for (const [action, handler] of Object.entries(clickActions)) {
+    document.querySelectorAll(`[data-action="${action}"]`).forEach(button => {
+      button.addEventListener('click', handler);
+    });
+  }
+
+  document.querySelectorAll('#main-content .toolbar [data-filter]').forEach(filter => {
+    filter.addEventListener('change', () => applyFilters());
+  });
+  document.querySelector('[data-action="select-invoice-sort"]')?.addEventListener('change', event => {
+    selectInvoiceSort(event.currentTarget.value);
+  });
+  document.querySelector('[data-action="search-invoices"]')?.addEventListener('input', () => debounceSearch());
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.isComposing) return;
+    const searchInput = document.getElementById('searchInput');
+    if (!searchInput) return;
+    const focused = document.activeElement;
+    if (event.key === 'Escape' && event.target === searchInput && focused === searchInput && searchInput.value) {
+      event.preventDefault();
+      searchInput.value = '';
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (document.querySelector('dialog[open], .modal.open, [role="dialog"][aria-modal="true"]:not([hidden], [hidden] *, #modal-mask.hidden *)')) return;
+    if (focused?.matches('input, textarea, select') || focused?.isContentEditable) return;
+    if (!searchInput.getClientRects().length || getComputedStyle(searchInput).visibility !== 'visible') return;
+    searchInput.focus();
+    if (document.activeElement !== searchInput) return;
+    event.preventDefault();
+    searchInput.select();
+  });
+
+  const activeView = INVOICE_ALL_VIEW ? 'all' : 'mine';
+  document.querySelectorAll('[data-action="change-invoice-view"]').forEach(button => {
+    const view = button.dataset.view;
+    const active = view === activeView;
+    if (active) button.classList.add('btn-accent');
+    button.setAttribute('aria-pressed', String(active));
+    button.addEventListener('click', () => changeInvoiceView(view === 'mine'));
+  });
+
+  const dropZone = document.querySelector('[data-action="choose-invoice-files"]');
+  const fileInput = document.querySelector('[data-action="upload-invoice-files"]');
+  if (!dropZone || !fileInput) return;
+
+  dropZone.addEventListener('click', () => fileInput.click());
+  dropZone.addEventListener('keydown', event => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      fileInput.click();
+    }
+  });
+  dropZone.addEventListener('dragover', event => {
+    event.preventDefault();
+    dropZone.classList.add('drag-over');
+  });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+  dropZone.addEventListener('drop', event => {
+    event.preventDefault();
+    dropZone.classList.remove('drag-over');
+    handleFiles(event.dataTransfer.files);
+  });
+  fileInput.addEventListener('change', () => {
+    handleFiles(fileInput.files);
+    fileInput.value = '';
+  });
+}
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initInvoiceActions, { once: true });
+} else {
+  initInvoiceActions();
 }
 syncInvoiceSortControls();
 bindInvoiceTable();
@@ -851,10 +960,86 @@ async function loadInvoiceOwners(){
 }
 
 document.getElementById('buTbody').addEventListener('input',event=>{if(event.target.matches('[class^="bu-amount-"]'))validateInvoiceAmounts();});
+
+async function showInvoiceAudit(button) {
+  const response = await BusinessUI.fetch('/api/invoices/audit');
+  if (response.status === 403) throw new Error('没有权限执行发票健康检查');
+  const result = response.ok ? await response.json().catch(() => null) : null;
+  if (!Array.isArray(result?.findings)) throw new Error('发票健康检查加载失败，请重试');
+
+  const totals = document.createElement('dl');
+  for (const [label, value] of [
+    ['检查结果', result.ok ? '通过' : '未通过'],
+    ['发票数量', result.count],
+    ['错误', result.error_count],
+    ['警告', result.warning_count],
+    ['总金额', `¥${result.total_amount}`],
+  ]) {
+    const term = document.createElement('dt');
+    term.textContent = label;
+    const description = document.createElement('dd');
+    description.textContent = value;
+    totals.append(term, description);
+  }
+
+  const summary = document.getElementById('invoiceAuditSummary');
+  summary.replaceChildren(totals);
+  for (const [title, amounts] of [['按类别汇总', result.by_category], ['按状态汇总', result.by_status]]) {
+    const heading = document.createElement('h3');
+    heading.textContent = title;
+    const list = document.createElement('ul');
+    for (const [label, cents] of Object.entries(amounts)) {
+      const item = document.createElement('li');
+      item.textContent = `${label || '未填写'} · ¥${(cents / 100).toFixed(2)}`;
+      list.append(item);
+    }
+    if (!list.childElementCount) {
+      const item = document.createElement('li');
+      item.textContent = '暂无数据';
+      list.append(item);
+    }
+    summary.append(heading, list);
+  }
+
+  const findings = document.getElementById('invoiceAuditFindings');
+  if (result.findings.length) {
+    const table = document.createElement('table');
+    const head = document.createElement('thead');
+    const heading = document.createElement('tr');
+    for (const label of ['代码', '级别', '文件名', '说明']) {
+      const cell = document.createElement('th');
+      cell.scope = 'col';
+      cell.textContent = label;
+      heading.append(cell);
+    }
+    head.append(heading);
+    const body = document.createElement('tbody');
+    for (const {code, severity, filename, message} of result.findings) {
+      const row = document.createElement('tr');
+      for (const value of [code, severity === 'error' ? '错误' : '警告', filename, message]) {
+        const cell = document.createElement('td');
+        cell.textContent = value;
+        row.append(cell);
+      }
+      body.append(row);
+    }
+    table.append(head, body);
+    findings.replaceChildren(table);
+  } else {
+    const empty = document.createElement('p');
+    empty.textContent = '未发现问题';
+    findings.replaceChildren(empty);
+  }
+
+  document.getElementById('invoiceAuditExportError').textContent = '';
+  openInvoiceDialog('invoiceAuditDialog', button);
+}
+
 const invoiceDialogClosers={
   statsModal:()=>StatsModal.close(),detailModal:()=>DetailModal.close(),
   batchUploadModal:()=>BUModal.close(),delDupModal:()=>DelDupModal.close(),
   invoiceJobModal:()=>closeInvoiceDialog('invoiceJobModal'),
+  invoiceAuditDialog:()=>document.getElementById('invoiceAuditDialog').close(),
   invoiceCorrectionModal:()=>InvoiceCorrections.closeCorrection(),
   invoiceTrashModal:()=>InvoiceCorrections.closeTrash()
 };
@@ -871,6 +1056,27 @@ Object.entries(invoiceDialogClosers).forEach(([id,close])=>{
   dialog.addEventListener('close',()=>{if(!dialog.open){const trigger=invoiceDialogFocus.get(dialog);if(trigger?.isConnected)trigger.focus();}});
 });
 document.querySelector('[data-close-invoice-job]')?.addEventListener('click',()=>closeInvoiceDialog('invoiceJobModal'));
+const runInvoiceAudit = BusinessUI.guard(showInvoiceAudit, 'invoice-audit', () => [], invoiceError);
+document.getElementById('invoiceAuditOpen')?.addEventListener('click', async event => {
+  const button = event.currentTarget;
+  if (button.disabled) return;
+  button.setAttribute('aria-busy', 'true');
+  button.disabled = true;
+  try {
+    await runInvoiceAudit(button);
+  } finally {
+    button.removeAttribute('aria-busy');
+    button.disabled = false;
+  }
+});
+document.getElementById('invoiceAuditClose')?.addEventListener('click', invoiceDialogClosers.invoiceAuditDialog);
+document.getElementById('invoiceAuditExport')?.addEventListener('click', BusinessUI.guard(
+  () => {
+    document.getElementById('invoiceAuditExportError').textContent = '';
+    return BusinessUI.download('/api/invoices/audit?format=csv', 'invoice-audit.csv');
+  }, 'invoice-audit-export', '#invoiceAuditExport',
+  message => { document.getElementById('invoiceAuditExportError').textContent = message; }
+));
 document.addEventListener('click',event=>{invoiceClickedTrigger=event.target.closest('button,[data-invoice-detail],#dropZone');},true);
 
 let invoiceUploadSelection = [];

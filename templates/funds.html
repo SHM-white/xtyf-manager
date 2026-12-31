@@ -3,21 +3,22 @@
 {% set clarity = me and me.workspace_layout == 'clarity' %}
 <html lang="zh-CN" {% include "_theme_attributes.html" %}>
 <head>
-<link rel="icon" href="{{ url_for('static', filename='pwa/icon-192.png') }}">
+<link rel="icon" href="{{ asset_url('pwa/icon-192.png') }}">
 <meta charset="UTF-8">
 {% include "_security_head.html" %}
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>巡天御风 - 资金管理系统</title>
 <link rel="stylesheet" href="{{ url_for('web_vendor', rel='bootstrap/bootstrap.min.css') }}">
 <link rel="stylesheet" href="{{ url_for('web_vendor', rel='bootstrap-icons/bootstrap-icons.min.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='funds.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='ui.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='clarity/workspace.css' if clarity else 'workspace.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='apple.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='clarity/controls.css' if clarity else 'classic.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='themes.css') }}">
+<link rel="stylesheet" href="{{ asset_url('funds.css') }}">
+<link rel="stylesheet" href="{{ asset_url('ui.css') }}">
+<link rel="stylesheet" href="{{ asset_url('clarity/workspace.css' if clarity else 'workspace.css') }}">
+<link rel="stylesheet" href="{{ asset_url('apple.css') }}">
+<style>#funds-pagination[hidden] { display: none !important; }</style>
+  <link rel="stylesheet" href="{{ asset_url('clarity/controls.css' if clarity else 'classic.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('themes.css') }}">
 <meta name="theme-color" content="{{ '#0b0b0c' if me.ui_theme == 'dark' else '#f5f5f7' }}">
-  {% if clarity %}<link rel="stylesheet" href="{{ url_for('static', filename='clarity/finance.css') }}">{% endif %}
+  {% if clarity %}<link rel="stylesheet" href="{{ asset_url('clarity/finance.css') }}">{% endif %}
 </head>
 <body class="ux-funds ws-app">
 
@@ -38,19 +39,40 @@
   {% if can_manage_records %}
   <div class="actions">
     {% if can_review %}
-    <button type="button" id="funds-ledger-repair" onclick="repairFundsLedger(this)"><svg class="ws-icon" aria-hidden="true"><use href="#ws-refresh"/></svg>重新同步台账</button>
+    <button type="button" id="funds-ledger-repair" data-action="funds-ledger-repair"><svg class="ws-icon" aria-hidden="true"><use href="#ws-refresh"/></svg>重新同步台账</button>
     {% endif %}
-    <button type="button" onclick="doExport()"><svg class="ws-icon" aria-hidden="true"><use href="#ws-export"/></svg>导出资金 CSV</button>
+    <button type="button" data-action="funds-export"><svg class="ws-icon" aria-hidden="true"><use href="#ws-export"/></svg>导出资金 CSV</button>
+    {% if can_review %}<button type="button" aria-haspopup="dialog" data-action="funds-audit">一致性检查</button>{% endif %}
   </div>
   {% endif %}
 </div>
 {% else %}
-<div class="page-head"><div><p class="ux-eyebrow">FINANCE / LEDGER</p><h1>资金台账</h1><p class="ux-head-sub">统一管理经费收支、审批状态与资金流向。</p></div>{% if can_manage_records %}<div class="actions"><button type="button" onclick="doExport()">导出资金 CSV</button></div>{% endif %}</div>
+<div class="page-head">
+  <div><p class="ux-eyebrow">FINANCE / LEDGER</p><h1>资金台账</h1><p class="ux-head-sub">统一管理经费收支、审批状态与资金流向。</p></div>
+  {% if can_manage_records %}
+  <div class="actions">
+    <button type="button" data-action="funds-export">导出资金 CSV</button>
+    {% if can_review %}<button type="button" aria-haspopup="dialog" data-action="funds-audit">一致性检查</button>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if can_review %}
+<dialog id="funds-audit-dialog" class="rounded border p-3" aria-labelledby="funds-audit-title" style="max-width: min(36rem, calc(100% - 2rem))">
+  <h2 id="funds-audit-title" class="h5">资金台账一致性检查</h2>
+  <p id="funds-audit-summary" role="status"></p>
+  <ol id="funds-audit-findings" hidden></ol>
+  <form method="dialog" class="d-flex gap-2 align-items-center">
+    <button type="submit" autofocus>关闭</button>
+    <a id="funds-audit-download" href="{{ url_for('funds.audit_ledger', format='csv') }}" hidden>下载检查结果 CSV</a>
+  </form>
+</dialog>
 {% endif %}
 
 <div class="container-fluid px-3 py-3">
   {% if not clarity %}
-  {% if can_manage_records %}<div class="actions"><p id="funds-ledger-state" role="status" aria-live="polite">正在核对 TXT 台账同步状态…</p>{% if can_review %}<button type="button" id="funds-ledger-repair" onclick="repairFundsLedger(this)">重新同步台账</button>{% endif %}</div>{% endif %}
+  {% if can_manage_records %}<div class="actions"><p id="funds-ledger-state" role="status" aria-live="polite">正在核对 TXT 台账同步状态…</p>{% if can_review %}<button type="button" id="funds-ledger-repair" data-action="funds-ledger-repair">重新同步台账</button>{% endif %}</div>{% endif %}
   {% endif %}
   <div class="{{ 'ledger-summary' if clarity else 'row row-cols-2 row-cols-lg-5 mb-3' }}">
     <div class="{{ 'ledger-metric' if clarity else 'col mb-2' }}"><div class="card stat-card income"><div class="value" id="sIn">--</div><div class="label">总进账</div></div></div>
@@ -71,7 +93,7 @@
     <div class="tab-pane fade show active" id="t-records">
       {% if can_match_personal_invoices %}
       <div class="d-flex gap-2 align-items-center mb-3">
-        <button type="button" id="refreshPersonalInvoices" class="btn btn-outline-primary btn-sm" onclick="refreshPersonalInvoices(this)">刷新</button>
+        <button type="button" id="refreshPersonalInvoices" class="btn btn-outline-primary btn-sm">刷新</button>
         <span id="personalInvoiceFeedback" class="small" role="status">按金额查找自费支出的候选发票</span>
       </div>
       {% endif %}
@@ -97,7 +119,7 @@
             <label class="form-label" for="fdt">截止</label><input type="date" class="form-control form-control-sm" id="fdt"></div>
           <div class="col-12 d-flex gap-2 justify-content-end">
             <button type="submit" class="btn btn-primary btn-sm">筛选</button>
-            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="resetF()">重置</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-action="funds-reset-filters">重置</button>
             </div>
         </div>
       </form>
@@ -106,13 +128,28 @@
           <span>资金记录</span><span class="text-muted small" id="rcnt" aria-live="polite"></span></div>
         <div class="card-body p-0" style="overflow-x:auto;">
           <div id="funds-list-loading" class="p-3" role="status">正在加载…</div>
-          <div id="funds-list-error" class="p-3" hidden><p id="funds-list-error-message" role="alert"></p><button type="button" class="btn btn-outline-primary" onclick="reload()">重试当前筛选</button></div>
+          <div id="funds-list-error" class="p-3" hidden><p id="funds-list-error-message" role="alert"></p><button type="button" class="btn btn-outline-primary" data-action="funds-retry-list">重试当前筛选</button></div>
           <table id="funds-records" aria-busy="true" class="table table-hover mb-0"><thead><tr>
-            <th>#</th><th>类型</th><th style="cursor:pointer" onclick="setSort('amount')">金额</th>
+            <th>#</th><th>类型</th><th style="cursor:pointer" data-sort="amount">金额</th>
             <th>类别</th><th>来源/去向</th><th>申请人</th><th>发票</th><th>处理人</th>
-            <th style="cursor:pointer" onclick="setSort('record_date')">日期</th><th>审核</th><th>个人报销</th><th>备注</th>{% if can_manage_records %}<th>操作</th>{% endif %}
+            <th style="cursor:pointer" data-sort="record_date">日期</th><th>审核</th><th>个人报销</th><th>备注</th>{% if can_manage_records %}<th>操作</th>{% endif %}
           </tr></thead><tbody id="tbody"></tbody></table>
           <div class="empty-state" id="empty" style="display:none"><i class="bi bi-inbox" style="font-size:42px;"></i><p id="funds-empty-message">暂无记录，请添加数据</p></div>
+        </div>
+        <div class="card-footer d-flex flex-wrap justify-content-between align-items-center gap-2" id="funds-pagination" hidden>
+          <div class="d-flex align-items-center gap-2">
+            <label class="form-label mb-0 small text-muted" for="funds-page-size">每页</label>
+            <select id="funds-page-size" class="form-select form-select-sm" style="width:auto;" aria-label="每页条数">
+              <option value="20">20 条</option>
+              <option value="50" selected>50 条</option>
+              <option value="100">100 条</option>
+            </select>
+          </div>
+          <div class="d-flex align-items-center gap-2">
+            <button type="button" id="funds-page-prev" class="btn btn-outline-secondary btn-sm" data-page-delta="-1">上一页</button>
+            <span id="funds-page-info" class="small text-muted" aria-live="polite"></span>
+            <button type="button" id="funds-page-next" class="btn btn-outline-secondary btn-sm" data-page-delta="1">下一页</button>
+          </div>
         </div>
       </div>
     </div>
@@ -123,11 +160,11 @@
           <div class="card-body">
             <p id="funds-create-status" role="status" aria-live="polite">正在检查新增能力…</p>
             <button id="funds-create-retry" type="button" class="btn btn-outline-primary mb-2" hidden>重试原请求</button>
-            <form id="addF" onsubmit="handleAdd(event); return false;">
+            <form id="addF">
               <fieldset id="funds-create-fields" disabled>
               <div class="row mb-2">
                 <div class="col-md-4"><label class="form-label required" for="aT">类型</label>
-                  <select class="form-select" id="aT" required onchange="toggleF()">{% if can_manage_records %}<option value="">请选择</option><option value="进">进账</option>{% endif %}<option value="出">支出</option></select></div>
+                  <select class="form-select" id="aT" required>{% if can_manage_records %}<option value="">请选择</option><option value="进">进账</option>{% endif %}<option value="出">支出</option></select></div>
                 <div class="col-md-4"><label class="form-label required" for="aAmt">金额（元，按分四舍五入）</label>
                   <input type="number" step="any" min="0" class="form-control" id="aAmt" required placeholder="0.00"></div>
                 <div class="col-md-4"><label class="form-label" for="aCat">类别</label>
@@ -145,7 +182,7 @@
               </div>
               <div id="expF" style="display:none;">
                 {% if can_manage_records %}
-                <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="aSelfFunded" onchange="toggleF()"><label class="form-check-label" for="aSelfFunded">本人自费，申请个人报销</label></div>
+                <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="aSelfFunded"><label class="form-check-label" for="aSelfFunded">本人自费，申请个人报销</label></div>
                 {% endif %}
                 <div class="row mb-2">
                   <div class="col-md-4"><label class="form-label required" id="lApl" for="aApplicant">申请人</label><input class="form-control" id="aApplicant" maxlength="64" placeholder="经手采购人"></div>
@@ -163,7 +200,7 @@
               </fieldset>
               <div class="d-flex gap-2">
                 <button type="submit" class="btn btn-primary px-4">提交</button>
-                <button type="button" class="btn btn-outline-secondary" onclick="clearF()">清空</button></div>
+                <button type="button" class="btn btn-outline-secondary" data-action="funds-clear-form">清空</button></div>
               </fieldset>
             </form>
           </div>
@@ -174,10 +211,10 @@
     <div class="tab-pane fade" id="t-charts">
       <div class="row mb-2"><div class="col-12">
         <div class="btn-group btn-group-sm">
-          <button class="btn btn-outline-secondary active" onclick="loadChart('monthly',this)">月度收支</button>
-          <button class="btn btn-outline-secondary" onclick="loadChart('category',this)">支出类别</button>
-          <button class="btn btn-outline-secondary" onclick="loadChart('applicant',this)">队员支出排名</button>
-          <button class="btn btn-outline-secondary" onclick="loadChart('source',this)">进账来源分布</button>
+          <button class="btn btn-outline-secondary active" data-chart="monthly">月度收支</button>
+          <button class="btn btn-outline-secondary" data-chart="category">支出类别</button>
+          <button class="btn btn-outline-secondary" data-chart="applicant">队员支出排名</button>
+          <button class="btn btn-outline-secondary" data-chart="source">进账来源分布</button>
         </div>
       </div></div>
       <div class="row">
@@ -228,7 +265,7 @@
         <div class="mb-2"><label class="form-label" for="eNts">备注</label><textarea class="form-control form-control-sm" id="eNts" maxlength="2000" data-count-text rows="2"></textarea></div>
       </form>
     </div>
-    <div class="modal-footer"><button class="btn btn-secondary btn-sm" data-bs-dismiss="modal">取消</button><button class="btn btn-primary btn-sm" onclick="saveE()">保存</button></div>
+    <div class="modal-footer"><button class="btn btn-secondary btn-sm" data-bs-dismiss="modal">取消</button><button class="btn btn-primary btn-sm" data-action="funds-save-edit">保存</button></div>
   </div></div>
 </div>
 
@@ -280,23 +317,23 @@
 <script src="{{ url_for('web_vendor', rel='bootstrap/bootstrap.bundle.min.js') }}"></script>
 
 <!-- ==================== 前端逻辑 ==================== -->
-<script>
-window.XTYF_USER = {
-  name: {{ me.name | tojson }},
-  username: {{ me.username | tojson }},
-  canReview: {{ can_review | tojson }},
-  personalReviewer: {{ (personal_reviewer or false) | tojson }},
-  canManageRecords: {{ can_manage_records | tojson }},
-  canMatchPersonalInvoices: {% if can_match_personal_invoices %}true{% else %}false{% endif %},
-  memberId: {{ me.id | tojson }},
-  reviewFilters: {{ (funds_review_filters or false) | tojson }}
-};
+<script type="application/json" id="funds-bootstrap">
+{{ {
+  'name': me.name,
+  'username': me.username,
+  'canReview': can_review,
+  'personalReviewer': personal_reviewer or false,
+  'canManageRecords': can_manage_records,
+  'canMatchPersonalInvoices': true if can_match_personal_invoices else false,
+  'memberId': me.id,
+  'reviewFilters': funds_review_filters or false
+} | tojson }}
 </script>
-<script src="{{ url_for('static', filename='workspace.js') }}"></script>
-<script src="{{ url_for('static', filename='money.js') }}"></script>
-<script src="{{ url_for('static', filename='funds-create.js') }}"></script>
-<script src="{{ url_for('static', filename='funds.js') }}"></script>
-{% if can_match_personal_invoices %}<script src="{{ url_for('static', filename='funds-reimbursements.js') }}"></script>{% endif %}
+<script src="{{ asset_url('workspace.js') }}"></script>
+<script src="{{ asset_url('money.js') }}"></script>
+<script src="{{ asset_url('funds-create.js') }}"></script>
+<script src="{{ asset_url('funds.js') }}"></script>
+{% if can_match_personal_invoices %}<script src="{{ asset_url('funds-reimbursements.js') }}"></script>{% endif %}
 <div id="funds-feedback" class="ux-toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>

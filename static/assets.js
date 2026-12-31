@@ -1144,6 +1144,27 @@
     clearTimeout(assetSearchTimer);
     assetSearchTimer=setTimeout(()=>{listPage=1;load();},350);
   });
+  document.addEventListener('keydown',event=>{
+    if(event.defaultPrevented||event.isComposing)return;
+    const searchInput=filter?.elements?.q;
+    if(!searchInput)return;
+    if(event.key==='Escape'&&event.target===searchInput&&document.activeElement===searchInput&&searchInput.value){
+      event.preventDefault();
+      searchInput.value='';
+      searchInput.dispatchEvent(new Event('input',{bubbles:true}));
+      return;
+    }
+    if(event.key!=='/'||event.ctrlKey||event.metaKey||event.altKey)return;
+    const focused=document.activeElement;
+    if(focused?.matches('input, textarea, select')||focused?.isContentEditable||document.querySelector('dialog[open]'))return;
+    if(!searchInput.getClientRects().length)return;
+    const {visibility}=getComputedStyle(searchInput);
+    if(visibility==='hidden'||visibility==='collapse')return;
+    searchInput.focus();
+    if(document.activeElement!==searchInput)return;
+    event.preventDefault();
+    searchInput.select();
+  });
   $('asset-filter-reset').onclick=clearAssetFilters;
   document.addEventListener('click',event=>{
     const mineButton=event.target.closest('[data-asset-mine-view]');
@@ -1173,6 +1194,73 @@
     listPage=1;load();
   });
   $('asset-refresh-lcsc').addEventListener('click',event=>refreshSupplier(event.currentTarget));
+  async function runAssetAudit(button, dialog) {
+    if (dialog.open || button.disabled) return;
+
+    const status = $('asset-audit-status');
+    const list = $('asset-audit-findings');
+    const download = $('asset-audit-download');
+    status.textContent = '正在检查 BOM…';
+    list.textContent = '';
+    list.hidden = true;
+    download.hidden = true;
+
+    button.setAttribute('aria-busy', 'true');
+    button.disabled = true;
+    try {
+      dialog.showModal();
+      const response = await fetch('/api/assets/audit', {cache: 'no-store'});
+      const audit = await response.json().catch(() => null);
+      if (!response.ok || !audit?.ok) {
+        const fallback = response.status === 503 ? 'BOM 健康检查暂不可用。' : '无法完成 BOM 健康检查。';
+        status.textContent = typeof audit?.error === 'string' && audit.error ? audit.error : fallback;
+        return;
+      }
+
+      if (!Array.isArray(audit.findings)) {
+        status.textContent = 'BOM 健康检查返回了无效的结果。';
+        return;
+      }
+
+      const preview = audit.findings.slice(0, 8);
+      const summary = audit.findings.length
+        ? `返回 ${audit.findings.length} 项，显示前 ${preview.length} 项。`
+        : '未发现 BOM 问题。';
+      const counts = Object.entries(audit.counts ?? audit.summary ?? {})
+        .filter(([, count]) => typeof count === 'number')
+        .map(([label, count]) => `${label} ${count}`);
+
+      for (const finding of preview) {
+        const item = document.createElement('li');
+        item.textContent = finding && typeof finding === 'object'
+          ? Object.entries(finding)
+            .filter(([, value]) => value != null && value !== '')
+            .map(([label, value]) => {
+              const text = typeof value === 'object' ? JSON.stringify(value) : String(value);
+              return label === 'message' ? text : `${label} ${text}`;
+            }).join(' · ')
+          : String(finding ?? '');
+        list.appendChild(item);
+      }
+      status.textContent = [summary, ...counts].join(' · ');
+      list.hidden = preview.length === 0;
+      download.hidden = false;
+    } catch {
+      status.textContent = '无法完成 BOM 健康检查，请重试。';
+    } finally {
+      button.removeAttribute('aria-busy');
+      button.disabled = false;
+      if (!dialog.open && button.isConnected) button.focus();
+    }
+  }
+  const auditButton = $('asset-audit-btn');
+  const auditDialog = $('asset-audit-dialog');
+  if (auditButton && auditDialog) {
+    auditButton.addEventListener('click', () => runAssetAudit(auditButton, auditDialog));
+    auditDialog.addEventListener('close', () => {
+      if (!auditDialog.open && !auditButton.disabled && auditButton.isConnected) auditButton.focus();
+    });
+  }
   $('asset-supplier-job-dismiss').addEventListener('click',()=>{
     if(supplierJob)forgetSupplierJob(supplierJob.id);
     supplierJob=null;
